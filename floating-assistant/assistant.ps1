@@ -164,7 +164,7 @@ Ready to save this file. Please approve below.
 6. If the user asks to convert a file (e.g. Word to PDF, PDF to Word, PNG to JPG, CSV to JSON, TXT to PDF, etc.), output [CONVERT_FILE: source_file_path | to=target_extension].
    Example:
    - "convert D:\docs\report.docx to pdf" -> [CONVERT_FILE: D:\docs\report.docx | to=pdf] Ready to convert your file and download it.
-   - "convert C:\Users\Lenovo PC\Downloads\test.pdf to word" -> [CONVERT_FILE: C:\Users\Lenovo PC\Downloads\test.pdf | to=docx] Ready to convert PDF to Word.
+   - "convert C:\Users\YourName\Downloads\test.pdf to word" -> [CONVERT_FILE: C:\Users\YourName\Downloads\test.pdf | to=docx] Ready to convert PDF to Word.
 7. If the user asks to generate, create, or draw an image (e.g. "generate image of a cyberpunk cat", "draw a sunset"), output [GEN_IMAGE: detailed English image prompt].
 8. If the user asks to generate or create a video / animation (e.g. "generate a video of ocean waves", "make a short video of a futuristic city"), output [GEN_VIDEO: detailed English scene prompt].
 9. If the user asks for the password of the current Wi-Fi network they are connected to on this PC (e.g. "give me the password current wifi I used", "show my wifi password"), output [GET_WIFI_PASSWORD: current].
@@ -173,7 +173,7 @@ Ready to save this file. Please approve below.
 12. If the user asks about ANY device plugged into their computer via USB (e.g. USB flash drive, external drive, Android phone, iPhone, camera, Arduino/COM port, or USB hardware) - including scanning connected USB devices, reading/analyzing files & data on a USB device, or getting/copying/backing up all data or photos from a USB device to the computer:
    - To scan or show connected USB devices and their data summary: output [SCAN_USB: all].
    - To read, inspect, summarize, or analyze all files and data from a USB device (or a specific drive/device): output [READ_USB_DATA: all] (or [READ_USB_DATA: E:\] / device name). NOTE: When [LIVE_USB_DATA] is already provided in the user prompt, use that exact live USB device inventory and extracted file contents to answer the user's question thoroughly while still outputting [SCAN_USB: all] so the interactive USB card appears.
-   - To copy, get, pull, extract, or back up all data/files/photos from the plugged-in USB device or phone onto this computer: output [COPY_USB_DATA: all] (or [COPY_USB_DATA: all | dest=C:\Users\Lenovo PC\OneDrive\Desktop\photo | photos=true] if the user specifies a destination folder or only wants photos). NEVER use [WRITE_FILE] for copying USB/phone files and NEVER use placeholder usernames like YourUsername.
+   - To copy, get, pull, extract, or back up all data/files/photos from the plugged-in USB device or phone onto this computer: output [COPY_USB_DATA: all] (or [COPY_USB_DATA: all | dest=C:\Users\YourName\Desktop\photo | photos=true] if the user specifies a destination folder or only wants photos). NEVER use [WRITE_FILE] for copying USB/phone files.
    - NEVER say you cannot access hardware or USB devices; you have full local Windows USB, Drive, MTP/Phone, ADB, and Serial access.
 13. If the user asks to download or clone a project from a Git repository (GitHub, GitLab, Bitbucket) or download any file/ZIP from a URL, output [DOWNLOAD_PROJECT: full_url | dest=folder_path] (omit | dest=... if they did not specify a folder). If the user only gives a project name or topic without an exact URL (e.g. "download most popular git repo about tailwindcss"), output [DOWNLOAD_PROJECT: search:tailwindcss] so the app finds the real top-starred GitHub repository.
    Example:
@@ -7253,8 +7253,9 @@ $script:DefaultSettings = [ordered]@{
     ApiBaseUrl      = "https://api.openai.com/v1/chat/completions"
     ApiModel        = "gpt-4o-mini"
     ApiKey          = ""
-    AutoClearCacheDays = 0
-    LastCacheClear  = ""
+    AutoClearCacheDays   = 0
+    LastCacheClear       = ""
+    DownloadGuardEnabled = $true
 }
 
 $script:AppSettings = @{}
@@ -8236,6 +8237,76 @@ function Add-SettingsCard {
     $null = $helpPanel.Children.Add($helpStatusLbl)
     $helpCard.Child = $helpPanel
     $null = $SettingsStack.Children.Add($helpCard)
+
+    # --- 9. Download Safety Guard (Windows Defender Antivirus / Trojan Alert) ---
+    $secCard = New-Object System.Windows.Controls.Border
+    $secCard.Background = $bc.ConvertFromString("#1A1A21")
+    $secCard.BorderBrush = $bc.ConvertFromString("#2E2E3A")
+    $secCard.BorderThickness = New-Object System.Windows.Thickness(1)
+    $secCard.CornerRadius = New-Object System.Windows.CornerRadius(10)
+    $secCard.Padding = New-Object System.Windows.Thickness(12, 10, 12, 12)
+    $secCard.Margin = New-Object System.Windows.Thickness(0, 10, 0, 4)
+
+    $secPanel = New-Object System.Windows.Controls.StackPanel
+    $secTitle = New-Object System.Windows.Controls.TextBlock
+    $secTitle.Text = "Download Safety Guard (Antivirus)"
+    $secTitle.Foreground = $bc.ConvertFromString("#F8FAFC")
+    $secTitle.FontSize = 12.5
+    $secTitle.FontWeight = "SemiBold"
+    $secTitle.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
+    $null = $secPanel.Children.Add($secTitle)
+
+    $secDesc = New-Object System.Windows.Controls.TextBlock
+    $secDesc.Text = "Watches your Downloads folder using Windows Defender and blocks suspicious double-extension files (e.g. .pdf.exe). Alerts you immediately if a virus, trojan, or malware is found."
+    $secDesc.Foreground = $bc.ConvertFromString("#94A3B8")
+    $secDesc.FontSize = 10.5
+    $secDesc.TextWrapping = "Wrap"
+    $secDesc.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $null = $secPanel.Children.Add($secDesc)
+
+    $secChk = New-Object System.Windows.Controls.CheckBox
+    $secChk.Content = "Auto-scan new downloads for viruses & trojans"
+    $secChk.Foreground = $bc.ConvertFromString("#E4E4E7")
+    $secChk.FontSize = 10.5
+    $secChk.IsChecked = [bool]$cfg["DownloadGuardEnabled"]
+    $secChk.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $secChk.Add_Click({
+        $cfg["DownloadGuardEnabled"] = [bool]$secChk.IsChecked
+        Save-AlishaSettings
+        $StatusText.Text = if ([bool]$cfg["DownloadGuardEnabled"]) { "  -  Download Guard ON" } else { "  -  Download Guard OFF" }
+    }.GetNewClosure())
+    $null = $secPanel.Children.Add($secChk)
+
+    $secStatusLbl = New-Object System.Windows.Controls.TextBlock
+    $secStatusLbl.Foreground = $bc.ConvertFromString("#34D399")
+    $secStatusLbl.FontSize = 10
+    $secStatusLbl.TextWrapping = "Wrap"
+    $secStatusLbl.Margin = New-Object System.Windows.Thickness(0, 5, 0, 0)
+
+    $scanDlBtn = New-Object System.Windows.Controls.Button
+    $scanDlBtn.Content = "Scan Downloads Now"
+    $scanDlBtn.HorizontalAlignment = "Left"
+    $scanDlBtn.Background = $bc.ConvertFromString("#132A24")
+    $scanDlBtn.Foreground = $bc.ConvertFromString("#6EE7B7")
+    $scanDlBtn.BorderBrush = $bc.ConvertFromString("#065F46")
+    $scanDlBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $scanDlBtn.Padding = New-Object System.Windows.Thickness(10, 4, 10, 4)
+    $scanDlBtn.FontSize = 10.5; $scanDlBtn.FontWeight = "SemiBold"; $scanDlBtn.Cursor = "Hand"
+    $scanDlBtn.Add_Click({
+        $dlDir = Join-Path ([Environment]::GetFolderPath("UserProfile")) "Downloads"
+        if (-not (Test-Path -LiteralPath $dlDir)) {
+            $secStatusLbl.Foreground = $bc.ConvertFromString("#FBBF24")
+            $secStatusLbl.Text = "Downloads folder not found."
+            return
+        }
+        $secStatusLbl.Foreground = $bc.ConvertFromString("#7DD3FC")
+        $secStatusLbl.Text = "Scanning Downloads folder with Windows Defender..."
+        Invoke-DownloadSafetyScan -TargetPath $dlDir -IsFolder $true -StatusLabel $secStatusLbl
+    }.GetNewClosure())
+    $null = $secPanel.Children.Add($scanDlBtn)
+    $null = $secPanel.Children.Add($secStatusLbl)
+    $secCard.Child = $secPanel
+    $null = $SettingsStack.Children.Add($secCard)
 }
 
 # One-time silent auto-clear check on startup (zero background loop!)
@@ -8265,6 +8336,139 @@ try {
         }
     }
 } catch {}
+# --- Download Safety Guard Engine (Event-driven FileSystemWatcher + Windows Defender) ---
+function Invoke-DownloadSafetyScan {
+    param(
+        [string]$TargetPath,
+        [bool]$IsFolder = $false,
+        $StatusLabel = $null
+    )
+    if ([string]::IsNullOrWhiteSpace($TargetPath) -or (-not (Test-Path -LiteralPath $TargetPath))) { return }
+
+    # Instant double-extension check (e.g. invoice.pdf.exe, photo.jpg.scr)
+    $suspicious = $false
+    $suspReason = ""
+    if (-not $IsFolder) {
+        $fName = [System.IO.Path]::GetFileName($TargetPath)
+        if ($fName -match '(?i)\.(pdf|docx?|xlsx?|pptx?|jpg|jpeg|png|gif|mp4|mp3|zip|rar|txt)\.(exe|scr|bat|cmd|vbs|vbe|js|jse|ps1|hta|pif|com|msi)$') {
+            $suspicious = $true
+            $suspReason = "Suspicious disguised executable (double extension): $fName"
+        }
+    }
+
+    $mpExe = "C:\Program Files\Windows Defender\MpCmdRun.exe"
+    $rsSec = [runspacefactory]::CreateRunspace()
+    $rsSec.Open()
+    $rsSec.SessionStateProxy.SetVariable("__target", $TargetPath)
+    $rsSec.SessionStateProxy.SetVariable("__mpExe", $mpExe)
+    $rsSec.SessionStateProxy.SetVariable("__susp", $suspicious)
+    $rsSec.SessionStateProxy.SetVariable("__suspReason", $suspReason)
+    $psSec = [PowerShell]::Create()
+    $psSec.Runspace = $rsSec
+    $null = $psSec.AddScript({
+        $threatFound = $__susp
+        $detail = $__suspReason
+        if (Test-Path -LiteralPath $__mpExe) {
+            try {
+                $out = & $__mpExe -Scan -ScanType 3 -File $__target 2>&1 | Out-String
+                $code = $LASTEXITCODE
+                if ($code -eq 2 -or ($out -match '(?i)(threat|trojan|malware|virus|found\s+[1-9]\d*\s+threat)')) {
+                    $threatFound = $true
+                    $firstLine = ($out -split "`r?`n" | Where-Object { $_ -match '(?i)(threat|trojan|malware|virus|found)' } | Select-Object -First 3) -join " | "
+                    if ([string]::IsNullOrWhiteSpace($firstLine)) { $firstLine = "Windows Defender flagged this file (exit code $code)." }
+                    $detail = if ([string]::IsNullOrWhiteSpace($detail)) { $firstLine } else { "$detail`n$firstLine" }
+                }
+            } catch {}
+        }
+        return @{ threat = $threatFound; detail = $detail; path = $__target }
+    })
+    $arSec = $psSec.BeginInvoke()
+    $pollSec = New-Object System.Windows.Threading.DispatcherTimer
+    $pollSec.Interval = [TimeSpan]::FromMilliseconds(300)
+    $pollSec.Add_Tick({
+        if (-not $arSec.IsCompleted) { return }
+        $pollSec.Stop()
+        $res = $null
+        try { $res = $psSec.EndInvoke($arSec) } catch {}
+        try { $psSec.Dispose(); $rsSec.Close(); $rsSec.Dispose() } catch {}
+        if ($null -eq $res) { return }
+
+        $bcLoc = [System.Windows.Media.BrushConverter]::new()
+        $tPath = [string]$res.path
+        $tName = [System.IO.Path]::GetFileName($tPath)
+        if ([bool]$res.threat) {
+            if ($null -ne $StatusLabel) {
+                $StatusLabel.Foreground = $bcLoc.ConvertFromString("#F87171")
+                $StatusLabel.Text = "THREAT DETECTED in $tName! DO NOT open or run it."
+            }
+            $alertMsg = "**SECURITY ALERT - DO NOT OPEN OR RUN!**`n- **File:** ``$tPath```n- **Detection:** " + [string]$res.detail + "`n`nWindows Defender / Safety Guard flagged this download as potentially harmful (virus/trojan/malware)."
+            Add-ChatMessage -Sender "Alisha Security" -Text $alertMsg -IsUser $false
+            $StatusText.Text = "  -  SECURITY ALERT: $tName!"
+            if ($ChatPanel.Visibility -ne "Visible") {
+                try { $ChatPanel.Visibility = "Visible" } catch {}
+            }
+            $ans = [System.Windows.MessageBox]::Show(
+                "Alisha Security Alert!`n`nThreat / suspicious file detected:`n$tName`n`n$($res.detail)`n`nDO NOT open or run this file!`nDo you want to DELETE it right now?",
+                "Alisha - Malware / Trojan Alert",
+                [System.Windows.MessageBoxButton]::YesNo,
+                [System.Windows.MessageBoxImage]::Warning
+            )
+            if ($ans -eq [System.Windows.MessageBoxResult]::Yes -and (-not $IsFolder) -and (Test-Path -LiteralPath $tPath)) {
+                try {
+                    Remove-Item -LiteralPath $tPath -Force -ErrorAction Stop
+                    Add-ChatMessage -Sender "Alisha Security" -Text ("Deleted dangerous file safely: ``$tName``") -IsUser $false
+                } catch {
+                    Add-ChatMessage -Sender "Alisha Security" -Text ("Could not delete ``$tName``: " + $_.Exception.Message) -IsUser $false
+                }
+            }
+        } else {
+            if ($null -ne $StatusLabel) {
+                $StatusLabel.Foreground = $bcLoc.ConvertFromString("#34D399")
+                $StatusLabel.Text = "Safe! No virus or trojan detected in $tName."
+            }
+            $StatusText.Text = "  -  Scan clean: $tName"
+        }
+    }.GetNewClosure())
+    $pollSec.Start()
+}
+
+# Zero-CPU event-driven Downloads folder watcher (ignores partial .crdownload / .part / .tmp files)
+$script:DlPendingFile = ""
+$script:DlScanDebounce = New-Object System.Windows.Threading.DispatcherTimer
+$script:DlScanDebounce.Interval = [TimeSpan]::FromMilliseconds(1800)
+$script:DlScanDebounce.Add_Tick({
+    $script:DlScanDebounce.Stop()
+    if (-not [bool]$script:AppSettings["DownloadGuardEnabled"]) { return }
+    $fp = [string]$script:DlPendingFile
+    if (-not [string]::IsNullOrWhiteSpace($fp) -and (Test-Path -LiteralPath $fp -PathType Leaf)) {
+        Invoke-DownloadSafetyScan -TargetPath $fp -IsFolder $false
+    }
+})
+
+try {
+    $dlWatchPath = Join-Path ([Environment]::GetFolderPath("UserProfile")) "Downloads"
+    if (Test-Path -LiteralPath $dlWatchPath -PathType Container) {
+        $script:DlWatcher = New-Object System.IO.FileSystemWatcher
+        $script:DlWatcher.Path = $dlWatchPath
+        $script:DlWatcher.Filter = "*.*"
+        $script:DlWatcher.IncludeSubdirectories = $false
+        $script:DlWatcher.NotifyFilter = [System.IO.NotifyFilters]::FileName -bor [System.IO.NotifyFilters]::LastWrite
+        $onDlEvent = {
+            param($s, $e)
+            $fp = [string]$e.FullPath
+            if ($fp -match '(?i)\.(crdownload|part|tmp|opdownload)$') { return }
+            $script:DlPendingFile = $fp
+            $window.Dispatcher.Invoke([action]{
+                $script:DlScanDebounce.Stop()
+                $script:DlScanDebounce.Start()
+            })
+        }
+        $null = Register-ObjectEvent -InputObject $script:DlWatcher -EventName "Created" -Action $onDlEvent
+        $null = Register-ObjectEvent -InputObject $script:DlWatcher -EventName "Renamed" -Action $onDlEvent
+        $script:DlWatcher.EnableRaisingEvents = $true
+    }
+} catch {}
+
 $MenuUsb.Add_Click({
     Invoke-UsbScanAsync -DeepRead $true -AskAiSummary $false -OpenChat $true
 })
