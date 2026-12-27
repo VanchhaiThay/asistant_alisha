@@ -1,0 +1,25 @@
+# Personal settings & secrets (NEVER commit API keys or contacts!)
+floating-assistant/settings.json
+floating-assistant/telegram-contacts.json
+floating-assistant/agent-config.json
+floating-assistant/agents-team.json
+floating-assistant/chat-size.json
+floating-assistant/live-agents.json
+floating-assistant/agent-log.txt
+
+# Build artifacts & caches
+alisha/node_modules/
+alisha/dist/
+floating-assistant/dist/
+floating-assistant/Alisha-Desktop.zip
+floating-assistant/__pycache__/
+**/__pycache__/
+*.pyc
+*.tmp
+*.bak
+*.log
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+.vscode/
