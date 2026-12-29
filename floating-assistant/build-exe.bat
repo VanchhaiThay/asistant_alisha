@@ -30,6 +30,8 @@ mkdir "dist\Alisha"
 copy /y "Alisha.exe" "dist\Alisha\" >nul
 copy /y "assistant.ps1" "dist\Alisha\" >nul
 if exist "pdf_form_learner.py" copy /y "pdf_form_learner.py" "dist\Alisha\" >nul
+if exist "remove_bg.py" copy /y "remove_bg.py" "dist\Alisha\" >nul
+if exist "setup-bg-ai.bat" copy /y "setup-bg-ai.bat" "dist\Alisha\" >nul
 if exist "alisha.ico" copy /y "alisha.ico" "dist\Alisha\" >nul
 if exist "alisha-logo.png" copy /y "alisha-logo.png" "dist\Alisha\" >nul
 if exist "alisha-hologram.png" copy /y "alisha-hologram.png" "dist\Alisha\" >nul

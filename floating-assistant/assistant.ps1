@@ -19,14 +19,29 @@ if (-not $script:IsDuplicate) {
         exit 0
     }
     $script:AgentName = "Alisha"
+    try {
+        if (Test-Path -LiteralPath "D:\html\floating-assistant\settings.json") {
+            $sj0 = Get-Content -LiteralPath "D:\html\floating-assistant\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not [string]::IsNullOrWhiteSpace([string]$sj0.AssistantName)) {
+                $script:AgentName = ([string]$sj0.AssistantName).Trim()
+            }
+        }
+    } catch {}
 } else {
-    # Auto-assign unique name for each duplicate: Alisha #2, Alisha #3, ...
+    # Auto-assign unique name for each duplicate: <BaseName> #2, #3, ...
+    $baseNm = "Alisha"
+    try {
+        if (Test-Path -LiteralPath "D:\html\floating-assistant\settings.json") {
+            $sj = Get-Content -LiteralPath "D:\html\floating-assistant\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not [string]::IsNullOrWhiteSpace([string]$sj.AssistantName)) { $baseNm = ([string]$sj.AssistantName).Trim() }
+        }
+    } catch {}
     $dupNum = 2
     try {
         $activeAlishas = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*assistant.ps1*' }).Count
         if ($activeAlishas -ge 2) { $dupNum = $activeAlishas }
     } catch {}
-    $script:AgentName = "Alisha #$dupNum"
+    $script:AgentName = "$baseNm #$dupNum"
 }
 
 # Win32 helper to focus Telegram Desktop window when user approves sending
@@ -114,6 +129,12 @@ $ErrorActionPreference = "Stop"
     param($s, $e)
     $e.Handled = $true
     try {
+        $errLine = ""
+        if ($e.Exception -is [System.Management.Automation.RuntimeException] -and $null -ne $e.Exception.ErrorRecord) {
+            $errLine = $e.Exception.ErrorRecord.InvocationInfo.PositionMessage
+        }
+        $logMsg = ("[" + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "] " + $e.Exception.Message + "`r`n" + $errLine + "`r`n" + $e.Exception.StackTrace + "`r`n---`r`n")
+        [System.IO.File]::AppendAllText("D:\html\floating-assistant\last-error.txt", $logMsg, [System.Text.UTF8Encoding]::new($false))
         if ($StatusText) {
             $oneLineErr = ($e.Exception.Message -replace '[\r\n\t]+', ' ').Trim()
             $StatusText.Text = "  -  Error: " + $oneLineErr
@@ -184,6 +205,7 @@ Ready to save this file. Please approve below.
 16. Keep answers short and practical.
 "@
 
+$script:SystemPromptTemplate = $script:SystemPrompt
 $script:History = [System.Collections.ArrayList]::new()
 $null = $script:History.Add(@{ role = "system"; content = $script:SystemPrompt })
 $script:LastResponseText = ""
@@ -993,86 +1015,91 @@ function Start-RequestedUrl {
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Header (Modern Dark Glass Bar) -->
-                <Border x:Name="ChatHeaderBorder" Grid.Row="0" Background="#1C1C22" CornerRadius="16,16,0,0" Padding="14,9" MaxHeight="48" BorderBrush="#2E2E38" BorderThickness="0,0,0,1">
-                    <Grid VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                <!-- Header (Responsive Modern Dark Glass Bar - Settings & Close ALWAYS visible!) -->
+                <Border x:Name="ChatHeaderBorder" Grid.Row="0" Background="#1C1C22" CornerRadius="16,16,0,0" Padding="12,8,10,7" BorderBrush="#2E2E38" BorderThickness="0,0,0,1">
+                    <StackPanel>
+                        <!-- Row 1: Title/Status + Pinned Clear / Settings / Close -->
+                        <Grid VerticalAlignment="Center" Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Grid Grid.Column="0" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,7,0">
-                                <Ellipse Width="12" Height="12" Fill="#22C55E" Opacity="0.22"/>
-                                <Ellipse Width="7" Height="7" Fill="#22C55E"/>
+                            <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,7,0">
+                                    <Ellipse Width="12" Height="12" Fill="#22C55E" Opacity="0.22"/>
+                                    <Ellipse Width="7" Height="7" Fill="#22C55E"/>
+                                </Grid>
+                                <TextBlock x:Name="HeaderTitleText" Grid.Column="1" Text="Alisha" Foreground="#F8FAFC" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" x:Name="StatusText" Text="  -  Ready" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxHeight="18" Margin="2,1,0,0"/>
                             </Grid>
-                            <TextBlock x:Name="HeaderTitleText" Grid.Column="1" Text="Alisha" Foreground="#F8FAFC" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" x:Name="StatusText" Text="  -  Ready" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxHeight="18" Margin="2,1,0,0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="ClearBtn" Content="Clear" ToolTip="Clear chat history"
+                                        Background="Transparent" Foreground="#94A3B8" BorderThickness="0" VerticalAlignment="Center"
+                                        Padding="6,2" Margin="0,0,2,0" FontSize="10.5" Height="22" Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
+                                    </Button.Resources>
+                                </Button>
+                                <Button x:Name="SettingsBtn" Content="&#x2699;" ToolTip="Customize colors, border, font size &amp; theme"
+                                        Background="Transparent" Foreground="#CBD5E1" BorderThickness="0" VerticalAlignment="Center"
+                                        Padding="5,1" Margin="0,0,2,0" FontSize="13.5" Height="22" Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
+                                    </Button.Resources>
+                                </Button>
+                                <Button x:Name="ClosePanelBtn" Content="&#x2715;" ToolTip="Minimize to floating icon"
+                                        Background="Transparent" Foreground="#94A3B8" BorderThickness="0" VerticalAlignment="Center"
+                                        Padding="6,1" FontSize="12" Height="22" Cursor="Hand">
+                                    <Button.Resources>
+                                        <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
+                                    </Button.Resources>
+                                </Button>
+                            </StackPanel>
                         </Grid>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <!-- Row 2: Responsive Action Pills (never pushes Settings off-screen!) -->
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="AgentBtn" Content="Agent" ToolTip="24h Auto Agent: Set role &amp; tasks to run automatically"
                                     Background="#27221B" Foreground="#FBBF24" BorderBrush="#78350F" BorderThickness="1" VerticalAlignment="Center"
-                                    Padding="9,3" Margin="0,0,5,0" FontSize="10.5" FontWeight="SemiBold" Height="24" Cursor="Hand">
+                                    Padding="8,2" Margin="0,0,5,3" FontSize="10.5" FontWeight="SemiBold" Height="23" Cursor="Hand">
                                 <Button.Resources>
                                     <Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style>
                                 </Button.Resources>
                             </Button>
                             <Button x:Name="DocsBtn" Content="Docs" ToolTip="Code analysis, project report &amp; docs (auto-catches D:\html\floating-assistant)"
                                     Background="#231D33" Foreground="#C4B5FD" BorderBrush="#4C1D95" BorderThickness="1" VerticalAlignment="Center"
-                                    Padding="9,3" Margin="0,0,5,0" FontSize="10.5" FontWeight="SemiBold" Height="24" Cursor="Hand">
+                                    Padding="8,2" Margin="0,0,5,3" FontSize="10.5" FontWeight="SemiBold" Height="23" Cursor="Hand">
                                 <Button.Resources>
                                     <Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style>
                                 </Button.Resources>
                             </Button>
                             <Button x:Name="UsbScanBtn" Content="USB Data" ToolTip="Scan plugged-in USB devices &amp; read/copy all data"
                                     Background="#132A24" Foreground="#6EE7B7" BorderBrush="#065F46" BorderThickness="1" VerticalAlignment="Center"
-                                    Padding="9,3" Margin="0,0,5,0" FontSize="10.5" FontWeight="SemiBold" Height="24" Cursor="Hand">
+                                    Padding="8,2" Margin="0,0,5,3" FontSize="10.5" FontWeight="SemiBold" Height="23" Cursor="Hand">
                                 <Button.Resources>
                                     <Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style>
                                 </Button.Resources>
                             </Button>
                             <Button x:Name="TgReplyBtn" Content="TG Reply" ToolTip="Draft a Telegram reply from your copied message"
                                     Background="#142636" Foreground="#7DD3FC" BorderBrush="#075985" BorderThickness="1" VerticalAlignment="Center"
-                                    Padding="9,3" Margin="0,0,5,0" FontSize="10.5" FontWeight="SemiBold" Height="24" Cursor="Hand">
+                                    Padding="8,2" Margin="0,0,5,3" FontSize="10.5" FontWeight="SemiBold" Height="23" Cursor="Hand">
                                 <Button.Resources>
                                     <Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style>
                                 </Button.Resources>
                             </Button>
                             <Button x:Name="CopyBtn" Content="Copy Code" ToolTip="Copy last code block or reply"
                                     Background="#26262E" Foreground="#E2E8F0" BorderBrush="#3F3F4A" BorderThickness="1" VerticalAlignment="Center"
-                                    Padding="9,3" Margin="0,0,8,0" FontSize="10.5" FontWeight="Medium" Height="24" Cursor="Hand">
+                                    Padding="8,2" Margin="0,0,0,3" FontSize="10.5" FontWeight="Medium" Height="23" Cursor="Hand">
                                 <Button.Resources>
                                     <Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style>
                                 </Button.Resources>
                             </Button>
-                            <Border Width="1" Height="16" Background="#3F3F4A" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <Button x:Name="ClearBtn" Content="Clear" ToolTip="Clear chat history"
-                                    Background="Transparent" Foreground="#94A3B8" BorderThickness="0" VerticalAlignment="Center"
-                                    Padding="6,3" Margin="0,0,2,0" FontSize="10.5" Height="24" Cursor="Hand">
-                                <Button.Resources>
-                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
-                                </Button.Resources>
-                            </Button>
-                            <Button x:Name="SettingsBtn" Content="&#x2699;" ToolTip="Customize colors, border, font size &amp; theme"
-                                    Background="Transparent" Foreground="#CBD5E1" BorderThickness="0" VerticalAlignment="Center"
-                                    Padding="5,1" Margin="0,0,2,0" FontSize="13.5" Height="24" Cursor="Hand">
-                                <Button.Resources>
-                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
-                                </Button.Resources>
-                            </Button>
-                            <Button x:Name="ClosePanelBtn" Content="&#x2715;" ToolTip="Minimize to floating icon"
-                                    Background="Transparent" Foreground="#94A3B8" BorderThickness="0" VerticalAlignment="Center"
-                                    Padding="6,1" FontSize="12" Height="24" Cursor="Hand">
-                                <Button.Resources>
-                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="6"/></Style>
-                                </Button.Resources>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
+                        </WrapPanel>
+                    </StackPanel>
                 </Border>
 
                 <!-- Messages Area (Responsive with sleek dark scrollbar) -->
@@ -1520,6 +1547,19 @@ function Start-RequestedUrl {
                            Source="D:\html\floating-assistant\poses\pose0.png"
                            Stretch="Uniform"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock x:Name="HoloStickerBadge"
+                               Text=""
+                               FontFamily="Segoe UI Emoji"
+                               FontSize="26"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Top"
+                               Margin="0,8,6,0"
+                               Visibility="Collapsed"
+                               IsHitTestVisible="False">
+                        <TextBlock.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="0" Opacity="0.85"/>
+                        </TextBlock.Effect>
+                    </TextBlock>
                 </Grid>
             </Grid>
         </Grid>
@@ -1779,6 +1819,7 @@ $HoloScaleTransform = $window.FindName("HoloScaleTransform")
 $HoloDriftTransform = $window.FindName("HoloDriftTransform")
 $HoloBodyCanvas = $window.FindName("HoloBodyCanvas")
 $HoloImage      = $window.FindName("HoloImage")
+$HoloStickerBadge = $window.FindName("HoloStickerBadge")
 $FloatingBubble    = $window.FindName("FloatingBubble")
 $QuickBar          = $window.FindName("QuickBar")
 $QuickBarToggleBtn = $window.FindName("QuickBarToggleBtn")
@@ -1924,7 +1965,7 @@ function Add-ChatMessage {
     $null = $hdrRow.ColumnDefinitions.Add($hc2)
 
     $senderLbl = New-Object System.Windows.Controls.TextBlock
-    $dispSender = if ($IsUser) { "You" } elseif ($Sender -eq "Alisha") { $script:AgentName } else { $Sender }
+    $dispSender = if ($IsUser) { "You" } elseif ($Sender -eq "Alisha") { $script:AgentName } elseif ($Sender -eq "Alisha Security") { "$($script:AgentName) Security" } else { $Sender }
     $senderLbl.Text = $dispSender
     $senderLbl.FontSize = 10.5
     $senderLbl.FontWeight = "SemiBold"
@@ -5838,7 +5879,10 @@ function Add-FileWriteApprovalCard {
     $ChatScroll.ScrollToEnd()
 }
 
-Add-ChatMessage -Sender "Alisha" -Text "Hi! I'm Alisha. Ask me to open/close apps, play YouTube, draft Telegram replies, create/update files, or help with coding - by text or voice." -IsUser $false
+Add-ChatMessage -Sender $script:AgentName -Text "Hi! I'm $($script:AgentName). Ask me to open/close apps, play YouTube, draft Telegram replies, create/update files, or help with coding - by text or voice." -IsUser $false
+if ($null -ne $MessagesStack -and $MessagesStack.Children.Count -gt 0) {
+    $MessagesStack.Children[0].Tag = "WELCOME_BUBBLE"
+}
 
 # --- Hologram Idle & Human-like Animation Timers ---
 $script:HoloTick = 0
@@ -5872,11 +5916,21 @@ foreach ($act in $script:HoloActivities) {
     }
 }
 
+$script:CustomHoloBitmap = $null
+$script:CustomHoloBitmaps = @()
+$script:CustomHoloIdx = 0
 function Set-HologramMood {
     param([string]$PoseFile, [string]$SpeechText, [bool]$LockMood = $true, [bool]$Dancing = $false)
-    $fullPath = "D:\html\floating-assistant\poses\" + $PoseFile
-    if ($script:HoloBitmapCache.ContainsKey($fullPath)) {
-        $HoloImage.Source = $script:HoloBitmapCache[$fullPath]
+    if ($null -ne $script:CustomHoloBitmaps -and $script:CustomHoloBitmaps.Count -gt 0) {
+        $i = [Math]::Abs($script:CustomHoloIdx) % $script:CustomHoloBitmaps.Count
+        $HoloImage.Source = $script:CustomHoloBitmaps[$i]
+    } elseif ($null -ne $script:CustomHoloBitmap) {
+        $HoloImage.Source = $script:CustomHoloBitmap
+    } else {
+        $fullPath = "D:\html\floating-assistant\poses\" + $PoseFile
+        if ($script:HoloBitmapCache.ContainsKey($fullPath)) {
+            $HoloImage.Source = $script:HoloBitmapCache[$fullPath]
+        }
     }
     if (-not [string]::IsNullOrWhiteSpace($SpeechText)) {
         $HoloSpeechText.Text = $SpeechText
@@ -5911,12 +5965,17 @@ $script:HologramAnimTimer.Add_Tick({
         return
     }
 
-    # Cycle through all 7 Alisha poses & activities every ~3.5 seconds when idle
+    # Cycle through custom 1-3 hologram photos (or default 7 Alisha poses) every ~3.5 seconds when idle
     if (($script:HoloTick % 78) -eq 0) {
         $script:HoloActivityIdx = ($script:HoloActivityIdx + 1) % $script:HoloActivities.Count
         $act = $script:HoloActivities[$script:HoloActivityIdx]
         $HoloSpeechText.Text = $act.text
-        if ($script:HoloBitmapCache.ContainsKey($act.pose)) {
+        if ($null -ne $script:CustomHoloBitmaps -and $script:CustomHoloBitmaps.Count -gt 0) {
+            $script:CustomHoloIdx = ($script:CustomHoloIdx + 1) % $script:CustomHoloBitmaps.Count
+            $HoloImage.Source = $script:CustomHoloBitmaps[$script:CustomHoloIdx]
+        } elseif ($null -ne $script:CustomHoloBitmap) {
+            $HoloImage.Source = $script:CustomHoloBitmap
+        } elseif ($script:HoloBitmapCache.ContainsKey($act.pose)) {
             $HoloImage.Source = $script:HoloBitmapCache[$act.pose]
         }
     }
@@ -6388,13 +6447,15 @@ function Save-AgentsTeam {
 }
 
 function Sync-ChatAgentCombo {
-    $prevSel = if ($ChatAgentCombo.SelectedItem) { [string]$ChatAgentCombo.SelectedItem } else { "" }
+    if ($null -eq $ChatAgentCombo -or $null -eq $ChatAgentCombo.Items) { return }
+    $prevSel = if ($null -ne $ChatAgentCombo.SelectedItem) { [string]$ChatAgentCombo.SelectedItem } else { "" }
     $items = [System.Collections.ArrayList]::new()
-    $null = $items.Add("Alisha (Chat)")
+    $chatLabel = if (-not [string]::IsNullOrWhiteSpace([string]$script:AgentName)) { "$($script:AgentName) (Chat)" } else { "Alisha (Chat)" }
+    $null = $items.Add($chatLabel)
     $seenNames = @{}
 
     # 1. Local sub-agents: ONLY show in Chat dropdown when Start Auto is ON (Enabled)
-    if ([bool]$script:AgentConfig["Enabled"]) {
+    if ($null -ne $script:AgentConfig -and [bool]$script:AgentConfig["Enabled"] -and $null -ne $script:AgentsTeam) {
         foreach ($ag in $script:AgentsTeam) {
             $nm = [string]$ag["Name"]
             if (-not [string]::IsNullOrWhiteSpace($nm) -and (-not $seenNames.ContainsKey($nm.ToLower()))) {
@@ -6828,15 +6889,58 @@ $script:AgentFileWatchTimer.Add_Tick({
 })
 $script:AgentFileWatchTimer.Start()
 
+function Sync-AssistantIdentity {
+    param([string]$NewName = "")
+    $clean = if ($null -ne $NewName) { ([string]$NewName).Trim() } else { "" }
+    if ([string]::IsNullOrWhiteSpace($clean)) { $clean = "Alisha" }
+    $script:AgentName = $clean
+    if ($null -ne $window) { $window.Title = $clean }
+    if ($null -ne $HeaderTitleText) { $HeaderTitleText.Text = $clean }
+    if ($null -ne $AgentHeaderTitle) { $AgentHeaderTitle.Text = "24h Auto Agent  [$clean]" }
+    if ($null -ne $FloatingBubble) { $FloatingBubble.ToolTip = "$clean - Click to open - Drag to move - Right-click for menu" }
+    if ($null -ne $HologramPanel) { $HologramPanel.ToolTip = "$clean Hologram - Click to open chat" }
+    if ($null -ne $MenuToggle) { $MenuToggle.Header = "Open / Hide $clean" }
+    if ($null -ne $MenuDuplicate) { $MenuDuplicate.Header = "Duplicate $clean" }
+    if ($null -ne $MenuExit) { $MenuExit.Header = "Exit $clean" }
+    if ($null -ne $ChatAgentCombo) { $ChatAgentCombo.ToolTip = "Choose who receives your next message ($clean Chat or any Sub-Agent)" }
+
+    # Update AI system prompt & history[0] so the model knows its new name immediately
+    try {
+        if (-not [string]::IsNullOrWhiteSpace([string]$script:SystemPromptTemplate)) {
+            $script:SystemPrompt = $script:SystemPromptTemplate -replace '^You are Alisha,', "You are $clean,"
+            if ($null -ne $script:History -and $script:History.Count -gt 0 -and $null -ne $script:History[0] -and $script:History[0]["role"] -eq "system") {
+                $script:History[0]["content"] = $script:SystemPrompt
+            }
+        }
+    } catch {}
+
+    # Update the welcome greeting bubble in chat immediately if still present (works with RichTextBox!)
+    try {
+        if ($null -ne $MessagesStack -and $null -ne $MessagesStack.Children -and $MessagesStack.Children.Count -gt 0) {
+            $firstBorder = $MessagesStack.Children[0]
+            if ($firstBorder -is [System.Windows.Controls.Border] -and [string]$firstBorder.Tag -eq "WELCOME_BUBBLE") {
+                $prevCount = $MessagesStack.Children.Count
+                $MessagesStack.Children.RemoveAt(0)
+                Add-ChatMessage -Sender $clean -Text "Hi! I'm $clean. Ask me to open/close apps, play YouTube, draft Telegram replies, create/update files, or help with coding - by text or voice." -IsUser $false
+                $newIdx = $MessagesStack.Children.Count - 1
+                $newEl = $MessagesStack.Children[$newIdx]
+                $newEl.Tag = "WELCOME_BUBBLE"
+                if ($prevCount -gt 1 -and $newIdx -gt 0) {
+                    $MessagesStack.Children.RemoveAt($newIdx)
+                    $MessagesStack.Children.Insert(0, $newEl)
+                }
+            }
+        }
+    } catch {}
+
+    if ($null -ne $ChatAgentCombo) { Sync-ChatAgentCombo }
+}
+
 function Set-AgentDisplayName {
     param([string]$NewName)
     $clean = $NewName.Trim()
     if ([string]::IsNullOrWhiteSpace($clean)) { return }
-    $script:AgentName = $clean
-    $window.Title = $clean
-    $HeaderTitleText.Text = $clean
-    $AgentHeaderTitle.Text = "24h Auto Agent  [$clean]"
-    $FloatingBubble.ToolTip = "$clean - Click to open - Drag to move - Right-click for menu"
+    Sync-AssistantIdentity -NewName $clean
     if ($null -ne $script:AgentConfig) {
         $script:AgentConfig["Name"] = $clean
         Save-AgentConfig
@@ -7256,6 +7360,16 @@ $script:DefaultSettings = [ordered]@{
     AutoClearCacheDays   = 0
     LastCacheClear       = ""
     DownloadGuardEnabled = $true
+    AssistantName        = "Alisha"
+    HologramImagePath    = ""
+    HologramRemoveBg     = $false
+    HologramNoBgPath     = ""
+    HologramImagePaths   = @("", "", "")
+    HologramNoBgPaths    = @("", "", "")
+    HologramSticker      = ""
+    HologramStickerColor = "#FFFFFF"
+    HologramStickerX     = @(0.72, 0.72, 0.72)
+    HologramStickerY     = @(0.12, 0.12, 0.12)
 }
 
 $script:AppSettings = @{}
@@ -7317,6 +7431,13 @@ function Apply-AlishaSettings {
     $window.Topmost = [bool]$script:AppSettings.Topmost
     $script:HologramDisabledByUser = (-not [bool]$script:AppSettings.ShowHologram)
 
+    # Sync custom assistant display name & system identity (non-duplicates follow settings.json)
+    if (-not $script:IsDuplicate) {
+        $customNm = ([string]$script:AppSettings["AssistantName"]).Trim()
+        if ([string]::IsNullOrWhiteSpace($customNm)) { $customNm = "Alisha" }
+        Sync-AssistantIdentity -NewName $customNm
+    }
+
     # Sync live AI provider settings
     if (-not [string]::IsNullOrWhiteSpace([string]$script:AppSettings["OllamaUrl"])) {
         $script:OllamaUrl = [string]$script:AppSettings["OllamaUrl"]
@@ -7327,6 +7448,88 @@ function Apply-AlishaSettings {
     if ($script:HologramDisabledByUser -and $HologramPanel.Visibility -eq "Visible") {
         Hide-Hologram
     }
+
+    # Sync custom hologram pictures (supports up to 3 photos cycling automatically!)
+    try {
+        $origArr = @("", "", "")
+        $nobgArr = @("", "", "")
+        if ($null -ne $script:AppSettings["HologramImagePaths"]) {
+            $rawOrig = @($script:AppSettings["HologramImagePaths"])
+            for ($si = 0; $si -lt 3; $si++) {
+                if ($si -lt $rawOrig.Count -and $null -ne $rawOrig[$si]) { $origArr[$si] = ([string]$rawOrig[$si]).Trim() }
+            }
+        }
+        if ($null -ne $script:AppSettings["HologramNoBgPaths"]) {
+            $rawNobg = @($script:AppSettings["HologramNoBgPaths"])
+            for ($si = 0; $si -lt 3; $si++) {
+                if ($si -lt $rawNobg.Count -and $null -ne $rawNobg[$si]) { $nobgArr[$si] = ([string]$rawNobg[$si]).Trim() }
+            }
+        }
+        # Migrate legacy single-image settings into Slot 1 automatically
+        if ([string]::IsNullOrWhiteSpace($origArr[0]) -and (-not [string]::IsNullOrWhiteSpace([string]$script:AppSettings["HologramImagePath"]))) {
+            $origArr[0] = ([string]$script:AppSettings["HologramImagePath"]).Trim()
+        }
+        if ([string]::IsNullOrWhiteSpace($nobgArr[0]) -and (-not [string]::IsNullOrWhiteSpace([string]$script:AppSettings["HologramNoBgPath"]))) {
+            $nobgArr[0] = ([string]$script:AppSettings["HologramNoBgPath"]).Trim()
+        }
+        $script:AppSettings["HologramImagePaths"] = $origArr
+        $script:AppSettings["HologramNoBgPaths"]  = $nobgArr
+
+        $useNobg = [bool]$script:AppSettings["HologramRemoveBg"]
+        $loadedList = [System.Collections.ArrayList]::new()
+        for ($si = 0; $si -lt 3; $si++) {
+            $hp = if ($useNobg -and (-not [string]::IsNullOrWhiteSpace($nobgArr[$si])) -and (Test-Path -LiteralPath $nobgArr[$si] -PathType Leaf)) {
+                $nobgArr[$si]
+            } else {
+                $origArr[$si]
+            }
+            if (-not [string]::IsNullOrWhiteSpace($hp) -and (Test-Path -LiteralPath $hp -PathType Leaf)) {
+                $cb = New-Object System.Windows.Media.Imaging.BitmapImage
+                $cb.BeginInit()
+                $cb.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+                $cb.UriSource = New-Object System.Uri($hp)
+                $cb.EndInit()
+                $cb.Freeze()
+                $null = $loadedList.Add($cb)
+            }
+        }
+        if ($loadedList.Count -gt 0) {
+            $script:CustomHoloBitmaps = @($loadedList.ToArray())
+            $script:CustomHoloIdx = $script:CustomHoloIdx % $script:CustomHoloBitmaps.Count
+            $script:CustomHoloBitmap = $script:CustomHoloBitmaps[$script:CustomHoloIdx]
+            if ($null -ne $HoloImage) { $HoloImage.Source = $script:CustomHoloBitmap }
+        } else {
+            $script:CustomHoloBitmaps = @()
+            $script:CustomHoloBitmap = $null
+            if ($null -ne $HoloImage -and $null -ne $script:HoloActivities -and $script:HoloActivities.Count -gt 0) {
+                $defPose = $script:HoloActivities[0].pose
+                if ($script:HoloBitmapCache.ContainsKey($defPose)) {
+                    $HoloImage.Source = $script:HoloBitmapCache[$defPose]
+                }
+            }
+        }
+    } catch {
+        $script:CustomHoloBitmaps = @()
+        $script:CustomHoloBitmap = $null
+    }
+
+    # Sync custom hologram sticker / emoji overlay
+    try {
+        if ($null -ne $HoloStickerBadge) {
+            $stk = ([string]$script:AppSettings["HologramSticker"]).Trim()
+            if ([string]::IsNullOrWhiteSpace($stk)) {
+                $HoloStickerBadge.Text = ""
+                $HoloStickerBadge.Visibility = "Collapsed"
+            } else {
+                $HoloStickerBadge.Text = $stk
+                $stkCol = ([string]$script:AppSettings["HologramStickerColor"]).Trim()
+                if (-not [string]::IsNullOrWhiteSpace($stkCol)) {
+                    try { $HoloStickerBadge.Foreground = $bc.ConvertFromString($stkCol) } catch {}
+                }
+                $HoloStickerBadge.Visibility = "Visible"
+            }
+        }
+    } catch {}
 }
 
 # Apply saved settings immediately on startup
@@ -7336,6 +7539,1124 @@ function Add-SettingsCard {
     $cfg = $script:AppSettings
     $defCfg = $script:DefaultSettings
     $bc = [System.Windows.Media.BrushConverter]::new()
+
+    # --- 0. Assistant Name Card ---
+    $nameCard = New-Object System.Windows.Controls.Border
+    $nameCard.CornerRadius = New-Object System.Windows.CornerRadius(12)
+    $nameCard.Padding = New-Object System.Windows.Thickness(12, 10, 12, 12)
+    $nameCard.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+    $nameCard.Background = $bc.ConvertFromString("#1A1A21")
+    $nameCard.BorderBrush = $bc.ConvertFromString("#2E2E3A")
+    $nameCard.BorderThickness = New-Object System.Windows.Thickness(1)
+    $nameCard.HorizontalAlignment = "Stretch"
+
+    $nmPanel = New-Object System.Windows.Controls.StackPanel
+    $nmTitle = New-Object System.Windows.Controls.TextBlock
+    $nmTitle.Text = "Assistant Name"
+    $nmTitle.Foreground = $bc.ConvertFromString("#F8FAFC")
+    $nmTitle.FontSize = 12.5
+    $nmTitle.FontWeight = "SemiBold"
+    $nmTitle.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
+    $null = $nmPanel.Children.Add($nmTitle)
+
+    $nmHint = New-Object System.Windows.Controls.TextBlock
+    $nmHint.Text = "Customize the name shown in the header, chat dropdown, agent panel, and tooltip."
+    $nmHint.Foreground = $bc.ConvertFromString("#94A3B8")
+    $nmHint.FontSize = 10
+    $nmHint.TextWrapping = "Wrap"
+    $nmHint.Margin = New-Object System.Windows.Thickness(0, 0, 0, 7)
+    $null = $nmPanel.Children.Add($nmHint)
+
+    $nmGrid = New-Object System.Windows.Controls.Grid
+    $nc1 = New-Object System.Windows.Controls.ColumnDefinition; $nc1.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    $nc2 = New-Object System.Windows.Controls.ColumnDefinition; $nc2.Width = [System.Windows.GridLength]::Auto
+    $nc3 = New-Object System.Windows.Controls.ColumnDefinition; $nc3.Width = [System.Windows.GridLength]::Auto
+    $null = $nmGrid.ColumnDefinitions.Add($nc1); $null = $nmGrid.ColumnDefinitions.Add($nc2); $null = $nmGrid.ColumnDefinitions.Add($nc3)
+
+    $nmBox = New-Object System.Windows.Controls.TextBox
+    $nmBox.Text = if (-not [string]::IsNullOrWhiteSpace([string]$script:AgentName)) { [string]$script:AgentName } else { [string]$cfg["AssistantName"] }
+    $nmBox.Background = $bc.ConvertFromString("#23232C")
+    $nmBox.Foreground = $bc.ConvertFromString("#F1F5F9")
+    $nmBox.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+    $nmBox.BorderThickness = New-Object System.Windows.Thickness(1)
+    $nmBox.Padding = New-Object System.Windows.Thickness(8, 5, 8, 5)
+    $nmBox.FontSize = 11
+    [System.Windows.Controls.Grid]::SetColumn($nmBox, 0)
+    $null = $nmGrid.Children.Add($nmBox)
+
+    $nmSaveBtn = New-Object System.Windows.Controls.Button
+    $nmSaveBtn.Content = "Save Name"
+    $nmSaveBtn.Background = $bc.ConvertFromString("#132A24")
+    $nmSaveBtn.Foreground = $bc.ConvertFromString("#6EE7B7")
+    $nmSaveBtn.BorderBrush = $bc.ConvertFromString("#065F46")
+    $nmSaveBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $nmSaveBtn.Padding = New-Object System.Windows.Thickness(10, 4, 10, 4)
+    $nmSaveBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+    $nmSaveBtn.FontSize = 10.5; $nmSaveBtn.FontWeight = "SemiBold"; $nmSaveBtn.Cursor = "Hand"
+    [System.Windows.Controls.Grid]::SetColumn($nmSaveBtn, 1)
+    $null = $nmGrid.Children.Add($nmSaveBtn)
+
+    $nmResetBtn = New-Object System.Windows.Controls.Button
+    $nmResetBtn.Content = "Reset"
+    $nmResetBtn.Background = $bc.ConvertFromString("#26262E")
+    $nmResetBtn.Foreground = $bc.ConvertFromString("#E2E8F0")
+    $nmResetBtn.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+    $nmResetBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $nmResetBtn.Padding = New-Object System.Windows.Thickness(9, 4, 9, 4)
+    $nmResetBtn.Margin = New-Object System.Windows.Thickness(5, 0, 0, 0)
+    $nmResetBtn.FontSize = 10.5; $nmResetBtn.Cursor = "Hand"
+    [System.Windows.Controls.Grid]::SetColumn($nmResetBtn, 2)
+    $null = $nmGrid.Children.Add($nmResetBtn)
+    $null = $nmPanel.Children.Add($nmGrid)
+
+    $nmStatusLbl = New-Object System.Windows.Controls.TextBlock
+    $nmStatusLbl.Foreground = $bc.ConvertFromString("#34D399")
+    $nmStatusLbl.FontSize = 10
+    $nmStatusLbl.Margin = New-Object System.Windows.Thickness(0, 5, 0, 0)
+    $null = $nmPanel.Children.Add($nmStatusLbl)
+
+    $isDupLoc = [bool]$script:IsDuplicate
+    $nmSaveBtn.Add_Click({
+        $newNm = $nmBox.Text.Trim()
+        if ([string]::IsNullOrWhiteSpace($newNm)) {
+            $nmStatusLbl.Foreground = $bc.ConvertFromString("#F87171")
+            $nmStatusLbl.Text = "Please enter a name (cannot be empty)."
+            $nmBox.BorderBrush = $bc.ConvertFromString("#EF4444")
+            return
+        }
+        $nmBox.BorderBrush = $bc.ConvertFromString("#10B981")
+        Set-AgentDisplayName -NewName $newNm
+        if (-not $isDupLoc) {
+            $cfg["AssistantName"] = $newNm
+            Save-AlishaSettings
+        }
+        if ($null -ne $ChatAgentCombo) { Sync-ChatAgentCombo }
+        $nmStatusLbl.Foreground = $bc.ConvertFromString("#34D399")
+        $nmStatusLbl.Text = "Saved! Assistant renamed to '$newNm'."
+        $StatusText.Text = "  -  Renamed to $newNm"
+    }.GetNewClosure())
+
+    $nmResetBtn.Add_Click({
+        $nmBox.Text = "Alisha"
+        $nmBox.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+        Set-AgentDisplayName -NewName "Alisha"
+        if (-not $isDupLoc) {
+            $cfg["AssistantName"] = "Alisha"
+            Save-AlishaSettings
+        }
+        if ($null -ne $ChatAgentCombo) { Sync-ChatAgentCombo }
+        $nmStatusLbl.Foreground = $bc.ConvertFromString("#7DD3FC")
+        $nmStatusLbl.Text = "Reset to default name: Alisha."
+        $StatusText.Text = "  -  Renamed to Alisha"
+    }.GetNewClosure())
+
+    $nameCard.Child = $nmPanel
+    $null = $SettingsStack.Children.Add($nameCard)
+
+    # --- 0b. Custom Hologram Picture Card ---
+    $holoCard = New-Object System.Windows.Controls.Border
+    $holoCard.CornerRadius = New-Object System.Windows.CornerRadius(12)
+    $holoCard.Padding = New-Object System.Windows.Thickness(12, 10, 12, 12)
+    $holoCard.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+    $holoCard.Background = $bc.ConvertFromString("#1A1A21")
+    $holoCard.BorderBrush = $bc.ConvertFromString("#2E2E3A")
+    $holoCard.BorderThickness = New-Object System.Windows.Thickness(1)
+    $holoCard.HorizontalAlignment = "Stretch"
+
+    $hcPanel = New-Object System.Windows.Controls.StackPanel
+    $hcTitle = New-Object System.Windows.Controls.TextBlock
+    $hcTitle.Text = "Hologram Pictures (up to 3 photos)"
+    $hcTitle.Foreground = $bc.ConvertFromString("#F8FAFC")
+    $hcTitle.FontSize = 12.5
+    $hcTitle.FontWeight = "SemiBold"
+    $hcTitle.Margin = New-Object System.Windows.Thickness(0, 0, 0, 3)
+    $null = $hcPanel.Children.Add($hcTitle)
+
+    $hcDesc = New-Object System.Windows.Controls.TextBlock
+    $hcDesc.Text = "Add 1 to 3 custom photos. The hologram cycles between them automatically!"
+    $hcDesc.Foreground = $bc.ConvertFromString("#94A3B8")
+    $hcDesc.FontSize = 10
+    $hcDesc.TextWrapping = "Wrap"
+    $hcDesc.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $null = $hcPanel.Children.Add($hcDesc)
+
+    # Ensure 3-element arrays exist
+    if ($null -eq $cfg["HologramImagePaths"] -or @($cfg["HologramImagePaths"]).Count -lt 3) {
+        $tmpO = @("", "", "")
+        $rawO = @($cfg["HologramImagePaths"])
+        for ($k = 0; $k -lt 3; $k++) { if ($k -lt $rawO.Count -and $null -ne $rawO[$k]) { $tmpO[$k] = [string]$rawO[$k] } }
+        $cfg["HologramImagePaths"] = $tmpO
+    }
+    if ($null -eq $cfg["HologramNoBgPaths"] -or @($cfg["HologramNoBgPaths"]).Count -lt 3) {
+        $tmpN = @("", "", "")
+        $rawN = @($cfg["HologramNoBgPaths"])
+        for ($k = 0; $k -lt 3; $k++) { if ($k -lt $rawN.Count -and $null -ne $rawN[$k]) { $tmpN[$k] = [string]$rawN[$k] } }
+        $cfg["HologramNoBgPaths"] = $tmpN
+    }
+
+    $hcRemoveBgChk = New-Object System.Windows.Controls.CheckBox
+    $hcRemoveBgChk.Content = "Auto-remove background (transparent PNG)"
+    $hcRemoveBgChk.Foreground = $bc.ConvertFromString("#E4E4E7")
+    $hcRemoveBgChk.FontSize = 10
+    $hcRemoveBgChk.IsChecked = [bool]$cfg["HologramRemoveBg"]
+    $hcRemoveBgChk.Margin = New-Object System.Windows.Thickness(0, 8, 0, 6)
+
+    $slotsGrid = New-Object System.Windows.Controls.Primitives.UniformGrid
+    $slotsGrid.Columns = 3
+    $slotThumbImgs = @($null, $null, $null)
+    $slotLabels = @($null, $null, $null)
+
+    $refreshSlotThumb = {
+        param([int]$slotIdx, $thumbImgEl, $lblEl)
+        $origP = ([string]$cfg["HologramImagePaths"][$slotIdx]).Trim()
+        $nobgP = ([string]$cfg["HologramNoBgPaths"][$slotIdx]).Trim()
+        $useNb = [bool]$cfg["HologramRemoveBg"]
+        $showP = if ($useNb -and (-not [string]::IsNullOrWhiteSpace($nobgP)) -and (Test-Path -LiteralPath $nobgP -PathType Leaf)) {
+            $nobgP
+        } else {
+            $origP
+        }
+        if (-not [string]::IsNullOrWhiteSpace($showP) -and (Test-Path -LiteralPath $showP -PathType Leaf)) {
+            try {
+                $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+                $bi.BeginInit()
+                $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+                $bi.UriSource = New-Object System.Uri($showP)
+                $bi.EndInit()
+                $bi.Freeze()
+                $thumbImgEl.Source = $bi
+                $lblEl.Text = "Photo $($slotIdx + 1)"
+                $lblEl.Foreground = $bc.ConvertFromString("#6EE7B7")
+            } catch {
+                $thumbImgEl.Source = $null
+                $lblEl.Text = "Empty"
+                $lblEl.Foreground = $bc.ConvertFromString("#64748B")
+            }
+        } else {
+            $thumbImgEl.Source = $null
+            $lblEl.Text = "Slot $($slotIdx + 1)"
+            $lblEl.Foreground = $bc.ConvertFromString("#64748B")
+        }
+    }.GetNewClosure()
+
+    $runSlotBgRemove = {
+        param([int]$slotIdx, [string]$srcImg, $thumbImgEl, $lblEl)
+        if ([string]::IsNullOrWhiteSpace($srcImg) -or (-not (Test-Path -LiteralPath $srcImg -PathType Leaf))) { return }
+        $hcDesc.Foreground = $bc.ConvertFromString("#7DD3FC")
+        $hcDesc.Text = "AI removing background for Photo $($slotIdx + 1)..."
+        $outPng = "D:\html\floating-assistant\custom-hologram-nobg-$($slotIdx + 1).png"
+        $venvPy = "D:\html\floating-assistant\.rembg-venv\Scripts\python.exe"
+        $rembgScript = "D:\html\floating-assistant\remove_bg.py"
+
+        $rsBg = [runspacefactory]::CreateRunspace()
+        $rsBg.Open()
+        $rsBg.SessionStateProxy.SetVariable("__srcImg", $srcImg)
+        $rsBg.SessionStateProxy.SetVariable("__outPng", $outPng)
+        $rsBg.SessionStateProxy.SetVariable("__venvPy", $venvPy)
+        $rsBg.SessionStateProxy.SetVariable("__rembgScript", $rembgScript)
+        $psBg = [PowerShell]::Create()
+        $psBg.Runspace = $rsBg
+        $null = $psBg.AddScript({
+            try {
+                if ((Test-Path -LiteralPath $__venvPy) -and (Test-Path -LiteralPath $__rembgScript)) {
+                    $pyOut = & $__venvPy $__rembgScript $__srcImg $__outPng 2>&1 | Out-String
+                    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $__outPng)) {
+                        return @{ ok = $true; outPath = $__outPng; engine = "AI rembg" }
+                    }
+                }
+                Add-Type -AssemblyName System.Drawing
+                $cs = @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class AlishaBgRemover {
+    public static bool Process(string srcPath, string dstPath, int tol) {
+        using (Bitmap src = new Bitmap(srcPath)) {
+            int w = src.Width, h = src.Height;
+            Bitmap work = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(work)) { g.DrawImage(src, 0, 0, w, h); }
+            Rectangle rect = new Rectangle(0, 0, w, h);
+            BitmapData data = work.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            byte[] px = new byte[w * h * 4];
+            Marshal.Copy(data.Scan0, px, 0, px.Length);
+
+            int[] xs = { 0, w - 1, 0, w - 1 };
+            int[] ys = { 0, 0, h - 1, h - 1 };
+            double sr = 0, sg = 0, sb = 0; int sc = 0;
+            for (int k = 0; k < 4; k++) {
+                int o = (ys[k] * w + xs[k]) * 4;
+                if (px[o + 3] > 20) { sb += px[o]; sg += px[o + 1]; sr += px[o + 2]; sc++; }
+            }
+            int br = sc > 0 ? (int)(sr / sc) : 0;
+            int bg = sc > 0 ? (int)(sg / sc) : 0;
+            int bb = sc > 0 ? (int)(sb / sc) : 0;
+            int tolSq = tol * tol;
+
+            bool[] vis = new bool[w * h];
+            Queue<int> q = new Queue<int>();
+            Func<int, bool> isBg = (idx) => {
+                int o = idx * 4;
+                if (px[o + 3] < 25) return true;
+                int dr = px[o + 2] - br, dg = px[o + 1] - bg, db = px[o] - bb;
+                return (dr * dr + dg * dg + db * db) <= tolSq;
+            };
+
+            for (int x = 0; x < w; x++) {
+                int i1 = x, i2 = (h - 1) * w + x;
+                if (!vis[i1] && isBg(i1)) { vis[i1] = true; q.Enqueue(i1); }
+                if (!vis[i2] && isBg(i2)) { vis[i2] = true; q.Enqueue(i2); }
+            }
+            for (int y = 0; y < h; y++) {
+                int i1 = y * w, i2 = y * w + (w - 1);
+                if (!vis[i1] && isBg(i1)) { vis[i1] = true; q.Enqueue(i1); }
+                if (!vis[i2] && isBg(i2)) { vis[i2] = true; q.Enqueue(i2); }
+            }
+
+            while (q.Count > 0) {
+                int i = q.Dequeue();
+                int x = i % w, y = i / w;
+                if (x > 0)     { int n = i - 1; if (!vis[n] && isBg(n)) { vis[n] = true; q.Enqueue(n); } }
+                if (x < w - 1) { int n = i + 1; if (!vis[n] && isBg(n)) { vis[n] = true; q.Enqueue(n); } }
+                if (y > 0)     { int n = i - w; if (!vis[n] && isBg(n)) { vis[n] = true; q.Enqueue(n); } }
+                if (y < h - 1) { int n = i + w; if (!vis[n] && isBg(n)) { vis[n] = true; q.Enqueue(n); } }
+            }
+
+            int minX = w, minY = h, maxX = 0, maxY = 0;
+            for (int i = 0; i < w * h; i++) {
+                int o = i * 4;
+                if (vis[i]) { px[o + 3] = 0; }
+                else if (px[o + 3] > 20) {
+                    int x = i % w, y = i / w;
+                    if (x < minX) minX = x; if (x > maxX) maxX = x;
+                    if (y < minY) minY = y; if (y > maxY) maxY = y;
+                }
+            }
+            Marshal.Copy(px, 0, data.Scan0, px.Length);
+            work.UnlockBits(data);
+
+            int pad = 10;
+            int cx = Math.Max(0, minX - pad), cy = Math.Max(0, minY - pad);
+            int cw = Math.Min(w - cx, (maxX - minX + 1) + pad * 2);
+            int ch = Math.Min(h - cy, (maxY - minY + 1) + pad * 2);
+            if (cw > 10 && ch > 10 && maxX >= minX) {
+                using (Bitmap cropped = work.Clone(new Rectangle(cx, cy, cw, ch), PixelFormat.Format32bppArgb)) {
+                    cropped.Save(dstPath, ImageFormat.Png);
+                }
+            } else {
+                work.Save(dstPath, ImageFormat.Png);
+            }
+            work.Dispose();
+            return true;
+        }
+    }
+}
+'@
+                if (-not ([System.Management.Automation.PSTypeName]'AlishaBgRemover').Type) {
+                    Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Drawing
+                }
+                $mi = ([AlishaBgRemover]).GetMethod("Process")
+                $okBg = $mi.Invoke($null, @([string]$__srcImg, [string]$__outPng, [int]58))
+                return @{ ok = [bool]$okBg; outPath = $__outPng; engine = "Basic" }
+            } catch {
+                return @{ ok = $false; error = $_.Exception.Message }
+            }
+        })
+        $arBg = $psBg.BeginInvoke()
+        $pollBg = New-Object System.Windows.Threading.DispatcherTimer
+        $pollBg.Interval = [TimeSpan]::FromMilliseconds(150)
+        $pollBg.Tag = @{
+            ps = $psBg; rs = $rsBg; ar = $arBg; idx = $slotIdx
+            cfg = $cfg; bc = $bc; desc = $hcDesc
+            thumb = $thumbImgEl; lbl = $lblEl; status = $StatusText
+        }
+        $pollBg.Add_Tick({
+            param($sender, $ev)
+            $ctx = $sender.Tag
+            if (-not $ctx.ar.IsCompleted) { return }
+            $sender.Stop()
+            $res = $null
+            try { $res = $ctx.ps.EndInvoke($ctx.ar) } catch {}
+            try { $ctx.ps.Dispose(); $ctx.rs.Close(); $ctx.rs.Dispose() } catch {}
+            if ($null -ne $res -and [bool]$res.ok) {
+                $nbArr = @($ctx.cfg["HologramNoBgPaths"])
+                $nbArr[$ctx.idx] = [string]$res.outPath
+                $ctx.cfg["HologramNoBgPaths"] = $nbArr
+                $ctx.cfg["HologramRemoveBg"] = $true
+                Apply-AlishaSettings
+                Save-AlishaSettings
+                try {
+                    $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+                    $bi.BeginInit()
+                    $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+                    $bi.UriSource = New-Object System.Uri([string]$res.outPath)
+                    $bi.EndInit()
+                    $bi.Freeze()
+                    $ctx.thumb.Source = $bi
+                    $ctx.lbl.Text = "Photo $($ctx.idx + 1)"
+                    $ctx.lbl.Foreground = $ctx.bc.ConvertFromString("#6EE7B7")
+                } catch {}
+                $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#34D399")
+                $ctx.desc.Text = "Photo $($ctx.idx + 1): Background removed (transparent PNG)!"
+                if ($null -ne $ctx.status) { $ctx.status.Text = "  -  Photo $($ctx.idx + 1) BG removed!" }
+            } else {
+                $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#F87171")
+                $ctx.desc.Text = "Photo $($ctx.idx + 1) BG remove failed: " + $(if ($res) { $res.error } else { "Unknown error" })
+            }
+        })
+        $pollBg.Start()
+    }.GetNewClosure()
+
+    # Compact horizontal strip: shows ONLY added photos (52x52) + sleek "+ Add" button (max 3)
+    $thumbStrip = New-Object System.Windows.Controls.WrapPanel
+    $thumbStrip.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+    $null = $hcPanel.Children.Add($thumbStrip)
+
+    $initSx = @(0.72, 0.72, 0.72)
+    $initSy = @(0.12, 0.12, 0.12)
+    if ($null -ne $cfg["HologramStickerX"]) {
+        $rx = @($cfg["HologramStickerX"])
+        for ($k = 0; $k -lt 3; $k++) { if ($k -lt $rx.Count) { $initSx[$k] = [double]$rx[$k] } }
+    }
+    if ($null -ne $cfg["HologramStickerY"]) {
+        $ry = @($cfg["HologramStickerY"])
+        for ($k = 0; $k -lt 3; $k++) { if ($k -lt $ry.Count) { $initSy[$k] = [double]$ry[$k] } }
+    }
+    $cfg["HologramStickerX"] = $initSx
+    $cfg["HologramStickerY"] = $initSy
+
+    $holoUiState = @{
+        rebuild = $null
+        selectedIdx = -1
+        editorBox = $null
+        editorLbl = $null
+        editorPreview = $null
+        dragEmoji = $null
+        dragCanvas = $null
+        dragXs = $initSx
+        dragYs = $initSy
+        isDragging = $false
+        previewW = 132
+        previewH = 132
+        sizeCombo = $null
+        stkBox = $null
+    }
+    $rebuildHoloStrip = {
+        $thumbStrip.Children.Clear()
+        $origArr = @($cfg["HologramImagePaths"])
+        $nobgArr = @($cfg["HologramNoBgPaths"])
+        $useNb = [bool]$cfg["HologramRemoveBg"]
+        $usedCount = 0
+
+        for ($sIdx = 0; $sIdx -lt 3; $sIdx++) {
+            $op = if ($sIdx -lt $origArr.Count) { ([string]$origArr[$sIdx]).Trim() } else { "" }
+            $np = if ($sIdx -lt $nobgArr.Count) { ([string]$nobgArr[$sIdx]).Trim() } else { "" }
+            if ([string]::IsNullOrWhiteSpace($op)) { continue }
+            $usedCount++
+            $showP = if ($useNb -and (-not [string]::IsNullOrWhiteSpace($np)) -and (Test-Path -LiteralPath $np -PathType Leaf)) { $np } else { $op }
+
+            $tile = New-Object System.Windows.Controls.Grid
+            $tile.Width = 54; $tile.Height = 54
+            $tile.Margin = New-Object System.Windows.Thickness(0, 0, 7, 4)
+
+            $tileBd = New-Object System.Windows.Controls.Border
+            $tileBd.CornerRadius = New-Object System.Windows.CornerRadius(9)
+            $tileBd.Background = $bc.ConvertFromString("#0F172A")
+            $isSelectedTile = ($holoUiState.selectedIdx -eq $sIdx)
+            $tileBd.BorderBrush = $bc.ConvertFromString($(if ($isSelectedTile) { "#10B981" } else { "#38BDF8" }))
+            $tileBd.BorderThickness = New-Object System.Windows.Thickness($(if ($isSelectedTile) { 2 } else { 1 }))
+            $tileBd.Cursor = "Hand"
+            $tileBd.ToolTip = "Tap to stamp a sticker/emoji onto Photo $($sIdx + 1)"
+            $tileImg = New-Object System.Windows.Controls.Image
+            $tileImg.Stretch = [System.Windows.Media.Stretch]::Uniform
+            if (Test-Path -LiteralPath $showP -PathType Leaf) {
+                try {
+                    $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+                    $bi.BeginInit()
+                    $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+                    $bi.UriSource = New-Object System.Uri($showP)
+                    $bi.EndInit()
+                    $bi.Freeze()
+                    $tileImg.Source = $bi
+                } catch {}
+            }
+            $tileBd.Child = $tileImg
+            $tileBd.Tag = @{ idx = $sIdx; path = $showP; ui = $holoUiState; bc = $bc }
+            $tileBd.Add_MouseLeftButtonUp({
+                param($sender, $ev)
+                $ctx = $sender.Tag
+                $ctx.ui.selectedIdx = [int]$ctx.idx
+                if ($null -ne $ctx.ui.editorBox) {
+                    $ctx.ui.editorBox.Visibility = "Visible"
+                    $ctx.ui.editorLbl.Text = "Photo $($ctx.idx + 1): Drag emoji anywhere, then click Stamp!"
+                    try {
+                        if (Test-Path -LiteralPath $ctx.path -PathType Leaf) {
+                            $pbi = New-Object System.Windows.Media.Imaging.BitmapImage
+                            $pbi.BeginInit()
+                            $pbi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+                            $pbi.UriSource = New-Object System.Uri($ctx.path)
+                            $pbi.EndInit()
+                            $pbi.Freeze()
+                            $ctx.ui.editorPreview.Source = $pbi
+                        }
+                    } catch {}
+                    if ($null -ne $ctx.ui.dragEmoji -and $null -ne $ctx.ui.stkBox) {
+                        $ctx.ui.dragEmoji.Text = ([string]$ctx.ui.stkBox.Text).Trim()
+                        $si = [int]$ctx.idx
+                        $sx = [double]$ctx.ui.dragXs[$si]
+                        $sy = [double]$ctx.ui.dragYs[$si]
+                        [System.Windows.Controls.Canvas]::SetLeft($ctx.ui.dragEmoji, $sx * [double]$ctx.ui.previewW)
+                        [System.Windows.Controls.Canvas]::SetTop($ctx.ui.dragEmoji, $sy * [double]$ctx.ui.previewH)
+                    }
+                }
+                if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+            })
+            $null = $tile.Children.Add($tileBd)
+
+            $xBtn = New-Object System.Windows.Controls.Button
+            $xBtn.Content = "x"
+            $xBtn.ToolTip = "Remove photo"
+            $xBtn.Width = 17; $xBtn.Height = 17
+            $xBtn.FontSize = 9.5; $xBtn.FontWeight = "Bold"
+            $xBtn.Padding = New-Object System.Windows.Thickness(0, -1, 0, 0)
+            $xBtn.HorizontalAlignment = "Right"; $xBtn.VerticalAlignment = "Top"
+            $xBtn.Margin = New-Object System.Windows.Thickness(0, -3, -3, 0)
+            $xBtn.Background = $bc.ConvertFromString("#7F1D1D")
+            $xBtn.Foreground = $bc.ConvertFromString("#FECACA")
+            $xBtn.BorderBrush = $bc.ConvertFromString("#EF4444")
+            $xBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+            $xBtn.Cursor = "Hand"
+            $xBtn.Tag = @{
+                idx = $sIdx; cfg = $cfg; bc = $bc; desc = $hcDesc
+                ui = $holoUiState
+            }
+            $xBtn.Add_Click({
+                param($sender, $ev)
+                $ctx = $sender.Tag
+                $slotNum = [int]$ctx.idx + 1
+                # Safely delete ONLY generated custom PNGs for this slot (NEVER touches default Alisha poses!)
+                foreach ($genFile in @("custom-hologram-nobg-$slotNum.png", "custom-hologram-stamped-$slotNum.png")) {
+                    $gp = Join-Path "D:\html\floating-assistant" $genFile
+                    if (Test-Path -LiteralPath $gp -PathType Leaf) {
+                        try { Remove-Item -LiteralPath $gp -Force -ErrorAction SilentlyContinue } catch {}
+                    }
+                }
+                if ($ctx.idx -eq 0 -and (Test-Path -LiteralPath "D:\html\floating-assistant\custom-hologram-nobg.png")) {
+                    try { Remove-Item -LiteralPath "D:\html\floating-assistant\custom-hologram-nobg.png" -Force -ErrorAction SilentlyContinue } catch {}
+                }
+                $oA = @($ctx.cfg["HologramImagePaths"]); $oA[$ctx.idx] = ""; $ctx.cfg["HologramImagePaths"] = $oA
+                $nA = @($ctx.cfg["HologramNoBgPaths"]); $nA[$ctx.idx] = ""; $ctx.cfg["HologramNoBgPaths"] = $nA
+                if ($ctx.idx -eq 0) { $ctx.cfg["HologramImagePath"] = ""; $ctx.cfg["HologramNoBgPath"] = "" }
+                if ($ctx.ui.selectedIdx -eq $ctx.idx) {
+                    $ctx.ui.selectedIdx = -1
+                    if ($null -ne $ctx.ui.editorBox) { $ctx.ui.editorBox.Visibility = "Collapsed" }
+                }
+                Apply-AlishaSettings; Save-AlishaSettings
+                if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+                $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#94A3B8")
+                $ctx.desc.Text = "Removed old custom photo (default Alisha kept safe)."
+            })
+            $null = $tile.Children.Add($xBtn)
+
+            # Save refs for async BG remover updates
+            $slotThumbImgs[$sIdx] = $tileImg
+            $slotLabels[$sIdx] = $hcDesc
+            $null = $thumbStrip.Children.Add($tile)
+        }
+
+        if ($usedCount -lt 3) {
+            $addBtn = New-Object System.Windows.Controls.Button
+            $addBtn.Content = "+ Add"
+            $addBtn.Width = 54; $addBtn.Height = 54
+            $addBtn.Margin = New-Object System.Windows.Thickness(0, 0, 7, 4)
+            $addBtn.Background = $bc.ConvertFromString("#142636")
+            $addBtn.Foreground = $bc.ConvertFromString("#7DD3FC")
+            $addBtn.BorderBrush = $bc.ConvertFromString("#075985")
+            $addBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+            $addBtn.FontSize = 10.5; $addBtn.FontWeight = "SemiBold"; $addBtn.Cursor = "Hand"
+            $addBtn.ToolTip = "Add hologram photo ($usedCount/3 used)"
+            $addBtn.Tag = @{
+                cfg = $cfg; bc = $bc; desc = $hcDesc; chk = $hcRemoveBgChk
+                ui = $holoUiState; runBg = $runSlotBgRemove
+                thumbs = $slotThumbImgs; labels = $slotLabels; status = $StatusText
+            }
+            $addBtn.Add_Click({
+                param($sender, $ev)
+                $ctx = $sender.Tag
+                $oA = @($ctx.cfg["HologramImagePaths"])
+                $freeIdx = -1
+                for ($fi = 0; $fi -lt 3; $fi++) {
+                    if ([string]::IsNullOrWhiteSpace([string]$oA[$fi])) { $freeIdx = $fi; break }
+                }
+                if ($freeIdx -lt 0) { return }
+                $ofd = New-Object Microsoft.Win32.OpenFileDialog
+                $ofd.Title = "Add hologram photo"
+                $ofd.Filter = "Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|All files (*.*)|*.*"
+                if ($ofd.ShowDialog() -eq $true) {
+                    $picked = $ofd.FileName
+                    $slotNum = $freeIdx + 1
+                    # Safely replace & delete any old generated PNG in this slot (default Alisha poses untouched!)
+                    foreach ($genFile in @("custom-hologram-nobg-$slotNum.png", "custom-hologram-stamped-$slotNum.png")) {
+                        $gp = Join-Path "D:\html\floating-assistant" $genFile
+                        if (Test-Path -LiteralPath $gp -PathType Leaf) {
+                            try { Remove-Item -LiteralPath $gp -Force -ErrorAction SilentlyContinue } catch {}
+                        }
+                    }
+                    $oA[$freeIdx] = $picked; $ctx.cfg["HologramImagePaths"] = $oA
+                    $nA = @($ctx.cfg["HologramNoBgPaths"]); $nA[$freeIdx] = ""; $ctx.cfg["HologramNoBgPaths"] = $nA
+                    if ([bool]$ctx.chk.IsChecked) {
+                        $ctx.cfg["HologramRemoveBg"] = $true
+                        Save-AlishaSettings
+                        if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+                        & $ctx.runBg $freeIdx $picked $ctx.thumbs[$freeIdx] $ctx.labels[$freeIdx]
+                    } else {
+                        Apply-AlishaSettings; Save-AlishaSettings
+                        if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+                        $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#34D399")
+                        $ctx.desc.Text = "Added: " + [System.IO.Path]::GetFileName($picked)
+                        if ($null -ne $ctx.status) { $ctx.status.Text = "  -  Hologram photo added!" }
+                    }
+                }
+            })
+            $null = $thumbStrip.Children.Add($addBtn)
+        }
+    }.GetNewClosure()
+    $holoUiState.rebuild = $rebuildHoloStrip
+    & $rebuildHoloStrip
+
+    # Controls row: Auto-remove BG checkbox + compact Reset button
+    $hcCtrlRow = New-Object System.Windows.Controls.WrapPanel
+    $hcCtrlRow.Margin = New-Object System.Windows.Thickness(0, 2, 0, 8)
+    $hcRemoveBgChk.Margin = New-Object System.Windows.Thickness(0, 3, 12, 2)
+    $null = $hcCtrlRow.Children.Add($hcRemoveBgChk)
+
+    $hcRemoveBgChk.Add_Click({
+        $wantNobg = [bool]$hcRemoveBgChk.IsChecked
+        $cfg["HologramRemoveBg"] = $wantNobg
+        if ($wantNobg) {
+            $started = 0
+            for ($k = 0; $k -lt 3; $k++) {
+                $op = ([string]$cfg["HologramImagePaths"][$k]).Trim()
+                $np = ([string]$cfg["HologramNoBgPaths"][$k]).Trim()
+                if (-not [string]::IsNullOrWhiteSpace($op) -and (Test-Path -LiteralPath $op -PathType Leaf)) {
+                    if ([string]::IsNullOrWhiteSpace($np) -or (-not (Test-Path -LiteralPath $np -PathType Leaf))) {
+                        & $runSlotBgRemove $k $op $slotThumbImgs[$k] $slotLabels[$k]
+                        $started++
+                    }
+                }
+            }
+            Apply-AlishaSettings; Save-AlishaSettings
+            & $rebuildHoloStrip
+            if ($started -eq 0) {
+                $hcDesc.Foreground = $bc.ConvertFromString("#34D399")
+                $hcDesc.Text = "Using transparent PNGs!"
+            }
+        } else {
+            Apply-AlishaSettings; Save-AlishaSettings
+            & $rebuildHoloStrip
+            $hcDesc.Foreground = $bc.ConvertFromString("#94A3B8")
+            $hcDesc.Text = "Keeping original photos."
+        }
+    }.GetNewClosure())
+
+    $hcResetBtn = New-Object System.Windows.Controls.Button
+    $hcResetBtn.Content = "Reset Default"
+    $hcResetBtn.Background = $bc.ConvertFromString("#26262E")
+    $hcResetBtn.Foreground = $bc.ConvertFromString("#E2E8F0")
+    $hcResetBtn.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+    $hcResetBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $hcResetBtn.Padding = New-Object System.Windows.Thickness(9, 2, 9, 2)
+    $hcResetBtn.FontSize = 10; $hcResetBtn.Cursor = "Hand"
+    $hcResetBtn.Add_Click({
+        # Safely delete ONLY generated custom PNGs (NEVER deletes default Alisha poses\ or assets!)
+        Get-ChildItem -LiteralPath "D:\html\floating-assistant" -Filter "custom-hologram-*.png" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
+        }
+        $cfg["HologramImagePath"]  = ""
+        $cfg["HologramNoBgPath"]   = ""
+        $cfg["HologramImagePaths"] = @("", "", "")
+        $cfg["HologramNoBgPaths"]  = @("", "", "")
+        $cfg["HologramRemoveBg"]   = $false
+        $cfg["HologramSticker"]    = ""
+        $hcRemoveBgChk.IsChecked = $false
+        if ($null -ne $holoUiState.stkBox) { $holoUiState.stkBox.Text = "" }
+        if ($null -ne $holoUiState.editorBox) { $holoUiState.editorBox.Visibility = "Collapsed" }
+        $holoUiState.selectedIdx = -1
+        Apply-AlishaSettings; Save-AlishaSettings
+        & $rebuildHoloStrip
+        $hcDesc.Foreground = $bc.ConvertFromString("#94A3B8")
+        $hcDesc.Text = "Reset! Custom photos removed; default Alisha poses restored."
+    }.GetNewClosure())
+    $null = $hcCtrlRow.Children.Add($hcResetBtn)
+    $null = $hcPanel.Children.Add($hcCtrlRow)
+
+    # Compact Sticker / Emoji Badge Customizer (floating badge on hologram corner!)
+    $stkTitle = New-Object System.Windows.Controls.TextBlock
+    $stkTitle.Text = "Sticker / Emoji Badge (floating on hologram)"
+    $stkTitle.Foreground = $bc.ConvertFromString("#94A3B8")
+    $stkTitle.FontSize = 10; $stkTitle.FontWeight = "SemiBold"
+    $stkTitle.Margin = New-Object System.Windows.Thickness(0, 2, 0, 4)
+    $null = $hcPanel.Children.Add($stkTitle)
+
+    $stkBox = New-Object System.Windows.Controls.TextBox
+    $stkBox.Text = [string]$cfg["HologramSticker"]
+    $stkBox.Width = 46; $stkBox.Height = 26
+    $stkBox.FontSize = 12; $stkBox.TextAlignment = "Center"
+    $stkBox.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI Emoji")
+    $stkBox.Background = $bc.ConvertFromString("#23232C")
+    $stkBox.Foreground = $bc.ConvertFromString("#F8FAFC")
+    $stkBox.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+    $stkBox.BorderThickness = New-Object System.Windows.Thickness(1)
+    $stkBox.Margin = New-Object System.Windows.Thickness(2, 0, 4, 3)
+    $stkBox.ToolTip = "Type or paste any custom emoji / short sticker"
+
+    $stkRow = New-Object System.Windows.Controls.WrapPanel
+    $stkRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
+    $stkCodes = @(0x2728, 0x2B50, 0x2764, 0x1F451, 0x1F525, 0x26A1, 0x1F3B5, 0x1F431, 0x1F680, 0x2615)
+    foreach ($cp in $stkCodes) {
+        $emo = [char]::ConvertFromUtf32($cp)
+        $eb = New-Object System.Windows.Controls.Button
+        $eb.Content = $emo
+        $eb.Width = 28; $eb.Height = 26
+        $eb.FontSize = 13
+        $eb.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI Emoji")
+        $eb.Padding = New-Object System.Windows.Thickness(0)
+        $eb.Margin = New-Object System.Windows.Thickness(0, 0, 4, 3)
+        $eb.Background = $bc.ConvertFromString("#23232C")
+        $eb.Foreground = $bc.ConvertFromString("#F8FAFC")
+        $eb.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+        $eb.BorderThickness = New-Object System.Windows.Thickness(1)
+        $eb.Cursor = "Hand"
+        $capEmo = $emo
+        $eb.Add_Click({
+            $cfg["HologramSticker"] = $capEmo
+            $stkBox.Text = $capEmo
+            if ($null -ne $holoUiState.dragEmoji) { $holoUiState.dragEmoji.Text = $capEmo }
+            Apply-AlishaSettings; Save-AlishaSettings
+            $StatusText.Text = "  -  Sticker added: $capEmo"
+        }.GetNewClosure())
+        $null = $stkRow.Children.Add($eb)
+    }
+
+    $null = $stkRow.Children.Add($stkBox)
+
+    $stkSetBtn = New-Object System.Windows.Controls.Button
+    $stkSetBtn.Content = "Set"
+    $stkSetBtn.Height = 26; $stkSetBtn.Padding = New-Object System.Windows.Thickness(8, 0, 8, 0)
+    $stkSetBtn.Margin = New-Object System.Windows.Thickness(0, 0, 4, 3)
+    $stkSetBtn.Background = $bc.ConvertFromString("#132A24")
+    $stkSetBtn.Foreground = $bc.ConvertFromString("#6EE7B7")
+    $stkSetBtn.BorderBrush = $bc.ConvertFromString("#065F46")
+    $stkSetBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $stkSetBtn.FontSize = 10; $stkSetBtn.Cursor = "Hand"
+    $stkSetBtn.Add_Click({
+        $cfg["HologramSticker"] = $stkBox.Text.Trim()
+        Apply-AlishaSettings; Save-AlishaSettings
+    }.GetNewClosure())
+    $null = $stkRow.Children.Add($stkSetBtn)
+
+    $stkClrBtn = New-Object System.Windows.Controls.Button
+    $stkClrBtn.Content = "None"
+    $stkClrBtn.Height = 26; $stkClrBtn.Padding = New-Object System.Windows.Thickness(8, 0, 8, 0)
+    $stkClrBtn.Margin = New-Object System.Windows.Thickness(0, 0, 0, 3)
+    $stkClrBtn.Background = $bc.ConvertFromString("#26262E")
+    $stkClrBtn.Foreground = $bc.ConvertFromString("#94A3B8")
+    $stkClrBtn.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+    $stkClrBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $stkClrBtn.FontSize = 10; $stkClrBtn.Cursor = "Hand"
+    $stkClrBtn.Add_Click({
+        $cfg["HologramSticker"] = ""
+        if ($null -ne $holoUiState.stkBox) { $holoUiState.stkBox.Text = "" }
+        Apply-AlishaSettings; Save-AlishaSettings
+    }.GetNewClosure())
+    $null = $stkRow.Children.Add($stkClrBtn)
+    $null = $hcPanel.Children.Add($stkRow)
+
+    # --- Inline Tap-to-Edit Sticker Stamper (appears when you click any thumbnail above!) ---
+    $editBox = New-Object System.Windows.Controls.Border
+    $editBox.Visibility = "Collapsed"
+    $editBox.Background = $bc.ConvertFromString("#23232C")
+    $editBox.BorderBrush = $bc.ConvertFromString("#10B981")
+    $editBox.BorderThickness = New-Object System.Windows.Thickness(1)
+    $editBox.CornerRadius = New-Object System.Windows.CornerRadius(9)
+    $editBox.Padding = New-Object System.Windows.Thickness(9, 8, 9, 8)
+    $editBox.Margin = New-Object System.Windows.Thickness(0, 6, 0, 2)
+
+    $edStack = New-Object System.Windows.Controls.StackPanel
+    $edHdr = New-Object System.Windows.Controls.Grid
+    $ehc1 = New-Object System.Windows.Controls.ColumnDefinition; $ehc1.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    $ehc2 = New-Object System.Windows.Controls.ColumnDefinition; $ehc2.Width = [System.Windows.GridLength]::Auto
+    $null = $edHdr.ColumnDefinitions.Add($ehc1); $null = $edHdr.ColumnDefinitions.Add($ehc2)
+
+    $edLbl = New-Object System.Windows.Controls.TextBlock
+    $edLbl.Text = "Edit Photo: Stamp Sticker / Emoji"
+    $edLbl.Foreground = $bc.ConvertFromString("#6EE7B7")
+    $edLbl.FontSize = 10; $edLbl.FontWeight = "SemiBold"
+    $edLbl.VerticalAlignment = "Center"
+    [System.Windows.Controls.Grid]::SetColumn($edLbl, 0)
+    $null = $edHdr.Children.Add($edLbl)
+
+    $edCloseBtn = New-Object System.Windows.Controls.Button
+    $edCloseBtn.Content = "x"
+    $edCloseBtn.Width = 20; $edCloseBtn.Height = 20
+    $edCloseBtn.Padding = New-Object System.Windows.Thickness(0, -1, 0, 0)
+    $edCloseBtn.Background = $bc.ConvertFromString("#26262E")
+    $edCloseBtn.Foreground = $bc.ConvertFromString("#94A3B8")
+    $edCloseBtn.BorderThickness = New-Object System.Windows.Thickness(0)
+    $edCloseBtn.Cursor = "Hand"
+    [System.Windows.Controls.Grid]::SetColumn($edCloseBtn, 1)
+    $null = $edHdr.Children.Add($edCloseBtn)
+    $null = $edStack.Children.Add($edHdr)
+
+    $edBody = New-Object System.Windows.Controls.Grid
+    $edBody.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    $ebc1 = New-Object System.Windows.Controls.ColumnDefinition; $ebc1.Width = [System.Windows.GridLength]::Auto
+    $ebc2 = New-Object System.Windows.Controls.ColumnDefinition; $ebc2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    $null = $edBody.ColumnDefinitions.Add($ebc1); $null = $edBody.ColumnDefinitions.Add($ebc2)
+
+    $edPrevBd = New-Object System.Windows.Controls.Border
+    $edPrevBd.Width = 132; $edPrevBd.Height = 132
+    $edPrevBd.Background = $bc.ConvertFromString("#0F172A")
+    $edPrevBd.BorderBrush = $bc.ConvertFromString("#38BDF8")
+    $edPrevBd.BorderThickness = New-Object System.Windows.Thickness(1)
+    $edPrevBd.CornerRadius = New-Object System.Windows.CornerRadius(9)
+    $edPrevBd.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
+    $edPrevBd.ClipToBounds = $true
+
+    $edDragCanvas = New-Object System.Windows.Controls.Canvas
+    $edDragCanvas.Width = 132; $edDragCanvas.Height = 132
+    $edDragCanvas.Background = [System.Windows.Media.Brushes]::Transparent
+    $edDragCanvas.Cursor = "SizeAll"
+
+    $edPrevImg = New-Object System.Windows.Controls.Image
+    $edPrevImg.Width = 132; $edPrevImg.Height = 132
+    $edPrevImg.Stretch = [System.Windows.Media.Stretch]::Fill
+    $null = $edDragCanvas.Children.Add($edPrevImg)
+
+    $edDragEmoji = New-Object System.Windows.Controls.TextBlock
+    $edDragEmoji.Text = [string]$cfg["HologramSticker"]
+    $edDragEmoji.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI Emoji")
+    $edDragEmoji.FontSize = 26
+    $initStkCol = if (-not [string]::IsNullOrWhiteSpace([string]$cfg["HologramStickerColor"])) { [string]$cfg["HologramStickerColor"] } else { "#FFFFFF" }
+    try { $edDragEmoji.Foreground = $bc.ConvertFromString($initStkCol) } catch {}
+    $edDragEmoji.Cursor = "SizeAll"
+    [System.Windows.Controls.Canvas]::SetLeft($edDragEmoji, [double]($holoUiState.dragXs[0] * 132))
+    [System.Windows.Controls.Canvas]::SetTop($edDragEmoji, [double]($holoUiState.dragYs[0] * 132))
+    $null = $edDragCanvas.Children.Add($edDragEmoji)
+
+    $edPrevBd.Child = $edDragCanvas
+    [System.Windows.Controls.Grid]::SetColumn($edPrevBd, 0)
+    $null = $edBody.Children.Add($edPrevBd)
+
+    $edDragCanvas.Tag = @{ ui = $holoUiState; emojiEl = $edDragEmoji; canvas = $edDragCanvas; cfg = $cfg }
+    $edDragCanvas.Add_MouseLeftButtonDown({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $si = [int]$ctx.ui.selectedIdx
+        if ($si -lt 0 -or $si -gt 2) { return }
+        $ctx.ui.isDragging = $true
+        $null = $sender.CaptureMouse()
+        $pt = $ev.GetPosition($sender)
+        $fs = $ctx.emojiEl.FontSize
+        $lx = [Math]::Max(0, [Math]::Min($ctx.ui.previewW - $fs, $pt.X - ($fs * 0.5)))
+        $ly = [Math]::Max(0, [Math]::Min($ctx.ui.previewH - $fs, $pt.Y - ($fs * 0.5)))
+        [System.Windows.Controls.Canvas]::SetLeft($ctx.emojiEl, $lx)
+        [System.Windows.Controls.Canvas]::SetTop($ctx.emojiEl, $ly)
+        $ctx.ui.dragXs[$si] = $lx / [double]$ctx.ui.previewW
+        $ctx.ui.dragYs[$si] = $ly / [double]$ctx.ui.previewH
+    })
+    $edDragCanvas.Add_MouseMove({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        if (-not [bool]$ctx.ui.isDragging) { return }
+        $si = [int]$ctx.ui.selectedIdx
+        if ($si -lt 0 -or $si -gt 2) { return }
+        $pt = $ev.GetPosition($sender)
+        $fs = $ctx.emojiEl.FontSize
+        $lx = [Math]::Max(0, [Math]::Min($ctx.ui.previewW - $fs, $pt.X - ($fs * 0.5)))
+        $ly = [Math]::Max(0, [Math]::Min($ctx.ui.previewH - $fs, $pt.Y - ($fs * 0.5)))
+        [System.Windows.Controls.Canvas]::SetLeft($ctx.emojiEl, $lx)
+        [System.Windows.Controls.Canvas]::SetTop($ctx.emojiEl, $ly)
+        $ctx.ui.dragXs[$si] = $lx / [double]$ctx.ui.previewW
+        $ctx.ui.dragYs[$si] = $ly / [double]$ctx.ui.previewH
+    })
+    $edDragCanvas.Add_MouseLeftButtonUp({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $ctx.ui.isDragging = $false
+        $sender.ReleaseMouseCapture()
+        $ctx.cfg["HologramStickerX"] = @($ctx.ui.dragXs)
+        $ctx.cfg["HologramStickerY"] = @($ctx.ui.dragYs)
+        Save-AlishaSettings
+    })
+
+    $edCtrl = New-Object System.Windows.Controls.StackPanel
+    [System.Windows.Controls.Grid]::SetColumn($edCtrl, 1)
+
+    $edOptsRow = New-Object System.Windows.Controls.WrapPanel
+    $edOptsRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+
+    $stampComboXaml = @'
+<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ComboBox">
+  <Grid>
+    <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+      <ToggleButton.Template>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border Background="#1A1A21" BorderBrush="#3F3F4A" BorderThickness="1" CornerRadius="6" Padding="7,0,5,0">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="1" Text="v" Foreground="#94A3B8" FontSize="8.5" VerticalAlignment="Center" Margin="5,0,2,0"/>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </ToggleButton.Template>
+    </ToggleButton>
+    <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="8,0,20,0" VerticalAlignment="Center" HorizontalAlignment="Left" TextElement.Foreground="#F1F5F9" TextElement.FontSize="10"/>
+    <Popup Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+      <Border Background="#1E1E26" BorderBrush="#3F3F4A" BorderThickness="1" CornerRadius="7" Margin="0,2,0,0" Padding="2" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+        <ScrollViewer MaxHeight="160" SnapsToDevicePixels="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+      </Border>
+    </Popup>
+  </Grid>
+</ControlTemplate>
+'@
+    $stampComboTpl = [System.Windows.Markup.XamlReader]::Parse($stampComboXaml)
+
+    $posCombo = New-Object System.Windows.Controls.ComboBox
+    $posCombo.Width = 98; $posCombo.Height = 23; $posCombo.FontSize = 10
+    $posCombo.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $posCombo.Template = $stampComboTpl
+    foreach ($pv in @("Top-Right", "Top-Left", "Top-Center", "Bottom-Right", "Bottom-Left")) { $null = $posCombo.Items.Add($pv) }
+    $posCombo.SelectedIndex = 0
+    $null = $edOptsRow.Children.Add($posCombo)
+
+    $sizeCombo = New-Object System.Windows.Controls.ComboBox
+    $sizeCombo.Width = 74; $sizeCombo.Height = 23; $sizeCombo.FontSize = 10
+    $sizeCombo.Template = $stampComboTpl
+    foreach ($sv in @("Small", "Medium", "Large")) { $null = $sizeCombo.Items.Add($sv) }
+    $sizeCombo.SelectedIndex = 1
+    $null = $edOptsRow.Children.Add($sizeCombo)
+    $null = $edCtrl.Children.Add($edOptsRow)
+
+    # Sticker / Emoji color swatches row
+    $edColLbl = New-Object System.Windows.Controls.TextBlock
+    $edColLbl.Text = "Sticker Color"
+    $edColLbl.Foreground = $bc.ConvertFromString("#94A3B8")
+    $edColLbl.FontSize = 9.5
+    $edColLbl.Margin = New-Object System.Windows.Thickness(0, 0, 0, 3)
+    $null = $edCtrl.Children.Add($edColLbl)
+
+    $edColRow = New-Object System.Windows.Controls.WrapPanel
+    $edColRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+    $stkSwatches = @("#FFFFFF", "#38BDF8", "#FBBF24", "#FB7185", "#34D399", "#A78BFA", "#F97316", "#EF4444")
+    foreach ($hex in $stkSwatches) {
+        $sw = New-Object System.Windows.Controls.Button
+        $sw.Width = 19; $sw.Height = 19
+        $sw.Margin = New-Object System.Windows.Thickness(0, 0, 4, 2)
+        $sw.Padding = New-Object System.Windows.Thickness(0)
+        $sw.Background = $bc.ConvertFromString($hex)
+        $sw.BorderBrush = $bc.ConvertFromString("#3F3F4A")
+        $sw.BorderThickness = New-Object System.Windows.Thickness(1)
+        $sw.Cursor = "Hand"
+        $sw.ToolTip = $hex
+        $sw.Tag = @{ hex = $hex; cfg = $cfg; bc = $bc; emojiEl = $edDragEmoji; desc = $hcDesc }
+        $sw.Add_Click({
+            param($sender, $ev)
+            $ctx = $sender.Tag
+            $ctx.cfg["HologramStickerColor"] = $ctx.hex
+            try { $ctx.emojiEl.Foreground = $ctx.bc.ConvertFromString($ctx.hex) } catch {}
+            Apply-AlishaSettings; Save-AlishaSettings
+            $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#7DD3FC")
+            $ctx.desc.Text = "Sticker color set to $($ctx.hex)."
+        })
+        $null = $edColRow.Children.Add($sw)
+    }
+    $null = $edCtrl.Children.Add($edColRow)
+
+    $stampBtn = New-Object System.Windows.Controls.Button
+    $stampBtn.Content = "Stamp Selected Emoji onto Image"
+    $stampBtn.HorizontalAlignment = "Left"
+    $stampBtn.Background = $bc.ConvertFromString("#132A24")
+    $stampBtn.Foreground = $bc.ConvertFromString("#6EE7B7")
+    $stampBtn.BorderBrush = $bc.ConvertFromString("#065F46")
+    $stampBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $stampBtn.Padding = New-Object System.Windows.Thickness(9, 3, 9, 3)
+    $stampBtn.FontSize = 10; $stampBtn.FontWeight = "SemiBold"; $stampBtn.Cursor = "Hand"
+    $null = $edCtrl.Children.Add($stampBtn)
+
+    $null = $edBody.Children.Add($edCtrl)
+    $null = $edStack.Children.Add($edBody)
+    $editBox.Child = $edStack
+    $null = $hcPanel.Children.Add($editBox)
+
+    $holoUiState.editorBox = $editBox
+    $holoUiState.editorLbl = $edLbl
+    $holoUiState.editorPreview = $edPrevImg
+    $holoUiState.dragEmoji = $edDragEmoji
+    $holoUiState.dragCanvas = $edDragCanvas
+    $holoUiState.sizeCombo = $sizeCombo
+    $holoUiState.stkBox = $stkBox
+
+    $posCombo.Tag = @{ ui = $holoUiState; emojiEl = $edDragEmoji; cfg = $cfg }
+    $posCombo.Add_SelectionChanged({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $si = [int]$ctx.ui.selectedIdx
+        if ($si -lt 0 -or $si -gt 2) { return }
+        $pc = if ($sender.SelectedItem) { [string]$sender.SelectedItem } else { "Top-Right" }
+        $fs = $ctx.emojiEl.FontSize
+        switch ($pc) {
+            "Top-Left"     { $lx = 6; $ly = 6 }
+            "Top-Center"   { $lx = [Math]::Max(0, (132 - $fs) / 2); $ly = 6 }
+            "Bottom-Right" { $lx = [Math]::Max(0, 132 - $fs - 6); $ly = [Math]::Max(0, 132 - $fs - 6) }
+            "Bottom-Left"  { $lx = 6; $ly = [Math]::Max(0, 132 - $fs - 6) }
+            default        { $lx = [Math]::Max(0, 132 - $fs - 6); $ly = 6 }
+        }
+        [System.Windows.Controls.Canvas]::SetLeft($ctx.emojiEl, $lx)
+        [System.Windows.Controls.Canvas]::SetTop($ctx.emojiEl, $ly)
+        $ctx.ui.dragXs[$si] = $lx / 132.0
+        $ctx.ui.dragYs[$si] = $ly / 132.0
+        $ctx.cfg["HologramStickerX"] = @($ctx.ui.dragXs)
+        $ctx.cfg["HologramStickerY"] = @($ctx.ui.dragYs)
+        Save-AlishaSettings
+    })
+
+    $sizeCombo.Tag = @{ ui = $holoUiState; emojiEl = $edDragEmoji }
+    $sizeCombo.Add_SelectionChanged({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $sc = if ($sender.SelectedItem) { [string]$sender.SelectedItem } else { "Medium" }
+        $ctx.emojiEl.FontSize = switch ($sc) {
+            "Small" { 18 }
+            "Large" { 38 }
+            default { 26 }
+        }
+    })
+
+    $stkBox.Tag = @{ ui = $holoUiState; emojiEl = $edDragEmoji }
+    $stkBox.Add_TextChanged({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $ctx.emojiEl.Text = ([string]$sender.Text).Trim()
+    })
+
+    $edCloseBtn.Tag = @{ ui = $holoUiState }
+    $edCloseBtn.Add_Click({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $ctx.ui.selectedIdx = -1
+        $ctx.ui.editorBox.Visibility = "Collapsed"
+        if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+    })
+
+    $stampBtn.Tag = @{
+        cfg = $cfg; bc = $bc; ui = $holoUiState; desc = $hcDesc
+        stkBox = $stkBox; posCombo = $posCombo; sizeCombo = $sizeCombo
+        preview = $edPrevImg; status = $StatusText
+    }
+    $stampBtn.Add_Click({
+        param($sender, $ev)
+        $ctx = $sender.Tag
+        $idx = [int]$ctx.ui.selectedIdx
+        if ($idx -lt 0 -or $idx -gt 2) { return }
+        $emoji = ([string]$ctx.stkBox.Text).Trim()
+        if ([string]::IsNullOrWhiteSpace($emoji)) {
+            $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#FBBF24")
+            $ctx.desc.Text = "Pick or type an emoji/sticker above first!"
+            return
+        }
+        $oArr = @($ctx.cfg["HologramImagePaths"])
+        $nArr = @($ctx.cfg["HologramNoBgPaths"])
+        $useNb = [bool]$ctx.cfg["HologramRemoveBg"]
+        $srcPath = if ($useNb -and (-not [string]::IsNullOrWhiteSpace([string]$nArr[$idx])) -and (Test-Path -LiteralPath ([string]$nArr[$idx]) -PathType Leaf)) {
+            [string]$nArr[$idx]
+        } else {
+            [string]$oArr[$idx]
+        }
+        if ([string]::IsNullOrWhiteSpace($srcPath) -or (-not (Test-Path -LiteralPath $srcPath -PathType Leaf))) { return }
+
+        try {
+            $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+            $bi.BeginInit()
+            $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            $bi.UriSource = New-Object System.Uri($srcPath)
+            $bi.EndInit()
+            $bi.Freeze()
+
+            $w = [int]$bi.PixelWidth
+            $h = [int]$bi.PixelHeight
+            $posChoice = if ($ctx.posCombo.SelectedItem) { [string]$ctx.posCombo.SelectedItem } else { "Top-Right" }
+            $szChoice  = if ($ctx.sizeCombo.SelectedItem) { [string]$ctx.sizeCombo.SelectedItem } else { "Medium" }
+            $minDim = [Math]::Min($w, $h)
+            $fontPx = switch ($szChoice) {
+                "Small" { [Math]::Max(20, [int]($minDim * 0.14)) }
+                "Large" { [Math]::Max(34, [int]($minDim * 0.30)) }
+                default { [Math]::Max(26, [int]($minDim * 0.21)) }
+            }
+
+            $canvas = New-Object System.Windows.Controls.Canvas
+            $canvas.Width = $w; $canvas.Height = $h
+            $bgImg = New-Object System.Windows.Controls.Image
+            $bgImg.Source = $bi; $bgImg.Width = $w; $bgImg.Height = $h; $bgImg.Stretch = [System.Windows.Media.Stretch]::Fill
+            $null = $canvas.Children.Add($bgImg)
+
+            $tb = New-Object System.Windows.Controls.TextBlock
+            $tb.Text = $emoji
+            $tb.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI Emoji")
+            $tb.FontSize = $fontPx
+            $stampCol = if (-not [string]::IsNullOrWhiteSpace([string]$ctx.cfg["HologramStickerColor"])) { [string]$ctx.cfg["HologramStickerColor"] } else { "#FFFFFF" }
+            try { $tb.Foreground = $ctx.bc.ConvertFromString($stampCol) } catch {}
+            $pxX = [Math]::Max(0, [Math]::Min($w - $fontPx, [int]([double]$ctx.ui.dragXs[$idx] * $w)))
+            $pxY = [Math]::Max(0, [Math]::Min($h - $fontPx, [int]([double]$ctx.ui.dragYs[$idx] * $h)))
+            [System.Windows.Controls.Canvas]::SetLeft($tb, $pxX)
+            [System.Windows.Controls.Canvas]::SetTop($tb, $pxY)
+            $null = $canvas.Children.Add($tb)
+
+            $sz = New-Object System.Windows.Size($w, $h)
+            $canvas.Measure($sz)
+            $canvas.Arrange((New-Object System.Windows.Rect(0, 0, $w, $h)))
+            $canvas.UpdateLayout()
+
+            $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $rtb.Render($canvas)
+
+            $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+            $outStamp = "D:\html\floating-assistant\custom-hologram-stamped-$($idx + 1).png"
+            $fs = [System.IO.File]::Open($outStamp, [System.IO.FileMode]::Create)
+            $enc.Save($fs)
+            $fs.Close()
+
+            $nArr[$idx] = $outStamp
+            $ctx.cfg["HologramNoBgPaths"] = $nArr
+            $ctx.cfg["HologramRemoveBg"] = $true
+            # Clear the floating top-right badge so ONLY the exact stamped position shows on the hologram!
+            $ctx.cfg["HologramSticker"] = ""
+            Apply-AlishaSettings; Save-AlishaSettings
+
+            $pbi = New-Object System.Windows.Media.Imaging.BitmapImage
+            $pbi.BeginInit()
+            $pbi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            $pbi.UriSource = New-Object System.Uri($outStamp)
+            $pbi.EndInit()
+            $pbi.Freeze()
+            $ctx.preview.Source = $pbi
+            if ($null -ne $ctx.ui.rebuild) { & $ctx.ui.rebuild }
+
+            $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#34D399")
+            $ctx.desc.Text = "Stamped $emoji onto Photo $($idx + 1) ($posChoice, $szChoice)!"
+            if ($null -ne $ctx.status) { $ctx.status.Text = "  -  Sticker stamped onto Photo $($idx + 1)!" }
+        } catch {
+            $ctx.desc.Foreground = $ctx.bc.ConvertFromString("#F87171")
+            $ctx.desc.Text = "Stamp error: " + $_.Exception.Message
+        }
+    })
+
+    $holoCard.Child = $hcPanel
+    $null = $SettingsStack.Children.Add($holoCard)
+
     $card = New-Object System.Windows.Controls.Border
     $card.CornerRadius = New-Object System.Windows.CornerRadius(12)
     $card.Padding = New-Object System.Windows.Thickness(12)
@@ -7732,29 +9053,36 @@ function Add-SettingsCard {
         $arMod = $psMod.BeginInvoke()
         $pollMod = New-Object System.Windows.Threading.DispatcherTimer
         $pollMod.Interval = [TimeSpan]::FromMilliseconds(120)
+        $pollMod.Tag = @{
+            ps = $psMod; rs = $rsMod; ar = $arMod
+            combo = $localModelCombo; cfg = $cfg; bc = $bc
+            lbl = $aiStatusLbl; showStatus = $showStatus; curDef = $curDef
+        }
         $pollMod.Add_Tick({
-            if (-not $arMod.IsCompleted) { return }
-            $pollMod.Stop()
+            param($sender, $ev)
+            $ctx = $sender.Tag
+            if (-not $ctx.ar.IsCompleted) { return }
+            $sender.Stop()
             $found = @()
-            try { $found = @($psMod.EndInvoke($arMod)) } catch {}
-            try { $psMod.Dispose(); $rsMod.Close(); $rsMod.Dispose() } catch {}
-            if ($found.Count -gt 0) {
-                $localModelCombo.Items.Clear()
+            try { $found = @($ctx.ps.EndInvoke($ctx.ar)) } catch {}
+            try { $ctx.ps.Dispose(); $ctx.rs.Close(); $ctx.rs.Dispose() } catch {}
+            if ($found.Count -gt 0 -and $null -ne $ctx.combo) {
+                $ctx.combo.Items.Clear()
                 $selIdx = 0
                 for ($mi = 0; $mi -lt $found.Count; $mi++) {
-                    $null = $localModelCombo.Items.Add($found[$mi])
-                    if ($found[$mi] -eq [string]$cfg["LocalModel"]) { $selIdx = $mi }
+                    $null = $ctx.combo.Items.Add($found[$mi])
+                    if ($found[$mi] -eq [string]$ctx.cfg["LocalModel"]) { $selIdx = $mi }
                 }
-                $localModelCombo.SelectedIndex = $selIdx
-                if ($showStatus) {
-                    $aiStatusLbl.Foreground = $bc.ConvertFromString("#34D399")
-                    $aiStatusLbl.Text = "Found $($found.Count) local model(s)."
+                $ctx.combo.SelectedIndex = $selIdx
+                if ($ctx.showStatus -and $null -ne $ctx.lbl) {
+                    $ctx.lbl.Foreground = $ctx.bc.ConvertFromString("#34D399")
+                    $ctx.lbl.Text = "Found $($found.Count) local model(s)."
                 }
-            } elseif ($showStatus) {
-                $aiStatusLbl.Foreground = $bc.ConvertFromString("#FBBF24")
-                $aiStatusLbl.Text = "Ollama not running - showing saved model ($curDef)."
+            } elseif ($ctx.showStatus -and $null -ne $ctx.lbl) {
+                $ctx.lbl.Foreground = $ctx.bc.ConvertFromString("#FBBF24")
+                $ctx.lbl.Text = "Ollama not running - showing saved model ($($ctx.curDef))."
             }
-        }.GetNewClosure())
+        })
         $pollMod.Start()
     }.GetNewClosure()
     & $loadLocalModels $false

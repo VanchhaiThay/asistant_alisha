@@ -12,6 +12,9 @@ alisha/node_modules/
 alisha/dist/
 floating-assistant/dist/
 floating-assistant/Alisha-Desktop.zip
+floating-assistant/.rembg-venv/
+floating-assistant/custom-hologram-nobg.png
+floating-assistant/last-error.txt
 floating-assistant/__pycache__/
 **/__pycache__/
 *.pyc
